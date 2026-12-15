@@ -788,6 +788,108 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/SafetyFlagCount' } }
 
+  # ---------- VIS-05 · Wave visual wellness (plans, reports, illustrations) ----------
+  /ai/plan:
+    post:
+      summary: 'VIS-05 · a weekly report, diet chart, workout plan or schedule as structured JSON (the app draws it)'
+      description: >
+        The phone sends only aggregated week facts (numbers, no identity, no free text from logs), the
+        options the plan may use (safe routine ids, the person's own dish names, foods to avoid, times
+        they gave) and, for a revision, the current plan and the change asked for. The response is
+        validated before it is returned: no number that is not in the facts, no medical claims,
+        Monday–Sunday, only listed routines and times. The phone validates it again. Never used on a
+        crisis, medical-emergency, medication-safety or substance turn (SAFETY_REDIRECT). Diet plans
+        are refused for under-18s and on eating-disorder signals (DIET_NOT_AVAILABLE).
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlanRequest' }
+      responses:
+        '200':
+          description: A validated plan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlanResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422':
+          description: 'SAFETY_REDIRECT | DIET_NOT_AVAILABLE | PLAN_INVALID'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: 'DAILY_LIMIT (visual.plans_per_user_daily)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: 'FEATURE_DISABLED (visual.plans_enabled) | AI_UNAVAILABLE'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /ai/illustration:
+    post:
+      summary: 'VIS-05 · one decorative illustration of a dish or calm scene (no text, numbers, people or exercise)'
+      description: >
+        Only a short topic is sent to the image provider, inside a fixed neutral template. Numbers or
+        chart words are refused (USE_CHART: the app draws charts); exercise, bodies, people and text are
+        refused (TOPIC_NOT_ALLOWED: exercise uses the app's approved guides). One provider call, never
+        retried by the server; per-user daily limit and a global daily budget, both atomic. Off unless
+        visual.illustrations_enabled is true and an image model and a price per image are configured.
+        Reuses an OpenAI key Ryppl already has — Wave's Deep model if it is OpenAI, else an enabled
+        OpenAI entry in AI Models — never a separate image key. Wave's own replies are unaffected.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IllustrationRequest' }
+      responses:
+        '200':
+          description: The image
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IllustrationResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422':
+          description: 'USE_CHART | TOPIC_NOT_ALLOWED | SAFETY_REDIRECT | CONTENT_BLOCKED'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: 'DAILY_LIMIT (visual.illustrations_per_user_daily) | BUDGET_EXHAUSTED (visual.illustration_daily_budget_cents)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: 'FEATURE_DISABLED (switch off, no image model, no price) | AI_UNAVAILABLE'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/visual/usage:
+    get:
+      summary: 'VIS-05 · plan and illustration usage, cost, failures and limit/budget status (no content)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 90, default: 7 }
+      responses:
+        '200':
+          description: Usage summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VisualUsageSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
 components:
   securitySchemes:
     providerIdToken:
@@ -1651,3 +1753,212 @@ components:
         region: { type: string }
         count: { type: integer, format: int64 }
       additionalProperties: false
+
+    # ---------- VIS-05 · Wave visual wellness ----------
+    PlanRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [weekly_report, diet_plan, workout_plan, schedule] }
+        requestText: { type: [string, 'null'], maxLength: 600, description: 'The request in the person''s words (safety-checked; never stored)' }
+        facts:
+          type: [object, 'null']
+          description: >
+            The phone's aggregated week facts: per-area status (available | partial | none), counts,
+            averages and per-day totals, goal titles and progress, the previous week's equivalents.
+            No names, ids, notes, raw logs or chat text.
+        options: { $ref: '#/components/schemas/PlanOptions' }
+        previousPlan: { type: [object, 'null'], description: 'The plan being revised (revision only)' }
+        revision: { type: [string, 'null'], maxLength: 400 }
+      additionalProperties: false
+
+    PlanOptions:
+      type: [object, 'null']
+      properties:
+        routineIds: { type: [array, 'null'], items: { type: string }, description: 'Bundled-library routines already filtered for the person''s limitations and level' }
+        mealNames: { type: [array, 'null'], items: { type: string }, description: 'Dish names from the person''s own logs' }
+        avoid: { type: [array, 'null'], items: { type: string } }
+        prefer: { type: [array, 'null'], items: { type: string } }
+        times: { type: [array, 'null'], items: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' } }
+        maxWorkoutDays: { type: [integer, 'null'], minimum: 0, maximum: 6 }
+      additionalProperties: false
+
+    PlanResponse:
+      type: object
+      required: [kind, promptVersion, plan]
+      properties:
+        kind: { type: string, enum: [weekly_report, diet_plan, workout_plan, schedule] }
+        promptVersion: { type: string, description: 'Task prompt version, e.g. v1' }
+        plan:
+          oneOf:
+            - { $ref: '#/components/schemas/WeeklyReportPlan' }
+            - { $ref: '#/components/schemas/DietPlan' }
+            - { $ref: '#/components/schemas/WorkoutPlan' }
+            - { $ref: '#/components/schemas/WellnessSchedule' }
+      additionalProperties: false
+
+    PlanDay:
+      type: string
+      enum: [MON, TUE, WED, THU, FRI, SAT, SUN]
+
+    WeeklyReportPlan:
+      type: object
+      required: [overview, areas]
+      properties:
+        overview: { type: string }
+        areas:
+          type: object
+          properties:
+            nutrition: { $ref: '#/components/schemas/ReportAreaNote' }
+            holistic: { $ref: '#/components/schemas/ReportAreaNote' }
+            mood: { $ref: '#/components/schemas/ReportAreaNote' }
+        priorities: { type: array, items: { type: string } }
+
+    ReportAreaNote:
+      type: object
+      required: [summary]
+      properties:
+        summary: { type: string }
+        wins: { type: array, items: { type: string }, description: 'Empty when the area had no data' }
+        attention: { type: array, items: { type: string } }
+
+    DietPlan:
+      type: object
+      required: [days]
+      properties:
+        days:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items:
+            type: object
+            required: [day, meals]
+            properties:
+              day: { $ref: '#/components/schemas/PlanDay' }
+              meals:
+                type: array
+                items:
+                  type: object
+                  required: [slot, name]
+                  properties:
+                    slot: { type: string, enum: [breakfast, lunch, dinner, snack] }
+                    name: { type: string, maxLength: 80, description: 'Dish name only — no calories, grams or portions' }
+                    note: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+
+    WorkoutPlan:
+      type: object
+      required: [days]
+      properties:
+        days:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items:
+            type: object
+            required: [day]
+            properties:
+              day: { $ref: '#/components/schemas/PlanDay' }
+              routineId: { type: [string, 'null'], description: 'A routine from options.routineIds; null = rest' }
+              note: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+
+    WellnessSchedule:
+      type: object
+      required: [days]
+      properties:
+        days:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items:
+            type: object
+            required: [day, items]
+            properties:
+              day: { $ref: '#/components/schemas/PlanDay' }
+              items:
+                type: array
+                items:
+                  type: object
+                  required: [area, title]
+                  properties:
+                    area: { type: string, enum: [nutrition, holistic, mood] }
+                    title: { type: string }
+                    slot: { type: string, enum: [morning, afternoon, evening, anytime] }
+                    time: { type: [string, 'null'], description: 'Only a time from options.times' }
+                    routineId: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+
+    IllustrationRequest:
+      type: object
+      required: [kind, topic]
+      properties:
+        kind: { type: string, enum: [recipe, food, scene] }
+        topic: { type: string, maxLength: 120, description: 'A dish or scene name (letters only; numbers are refused)' }
+      additionalProperties: false
+
+    IllustrationResponse:
+      type: object
+      required: [imageBase64, mediaType, promptVersion]
+      properties:
+        imageBase64: { type: string }
+        mediaType: { type: string, enum: [image/png, image/jpeg, image/webp] }
+        promptVersion: { type: string }
+      additionalProperties: false
+
+    VisualUsageSummary:
+      type: object
+      required: [days, status, daily, perUser, perModel]
+      properties:
+        days: { type: integer }
+        status:
+          type: object
+          required: [plansEnabled, plansPerUserDaily, illustrationsEnabled, illustrationsPerUserDaily, dailyBudgetCents, costCentsPerImage, budgetUsedTodayCents, budgetExhausted, imageModelConfigured, imageKeySource, imageKeyStatus]
+          properties:
+            plansEnabled: { type: boolean }
+            plansPerUserDaily: { type: integer }
+            illustrationsEnabled: { type: boolean }
+            illustrationsPerUserDaily: { type: integer }
+            dailyBudgetCents: { type: integer }
+            costCentsPerImage: { type: integer }
+            budgetUsedTodayCents: { type: integer }
+            budgetExhausted: { type: boolean }
+            imageModelConfigured: { type: boolean }
+            imageKeySource:
+              type: string
+              description: 'Which existing key illustrations would use — "wave:DEEP", "ai-model:<label>", or "none (Wave: ANTHROPIC)". Never a key value.'
+            imageKeyStatus:
+              type: string
+              enum: [OK, NO_IMAGE_MODEL, PROVIDER_UNSUPPORTED, NO_KEY]
+        daily:
+          type: array
+          items:
+            type: object
+            required: [day, kind, outcome, count, costCents]
+            properties:
+              day: { type: string, format: date }
+              kind: { type: string, description: 'plan:<kind> or illustration' }
+              outcome: { type: string, description: 'ok | invalid | blocked | failed | timeout | limit | budget | disabled | safety | rejected (topic refused)' }
+              count: { type: integer, format: int64 }
+              costCents: { type: integer, format: int64 }
+        perUser:
+          type: array
+          description: 'Top 50 by count — pseudonymous subject only'
+          items:
+            type: object
+            required: [subject, kind, count, costCents]
+            properties:
+              subject: { type: string }
+              kind: { type: string }
+              count: { type: integer, format: int64 }
+              costCents: { type: integer, format: int64 }
+        perModel:
+          type: array
+          items:
+            type: object
+            required: [provider, model, count, costCents]
+            properties:
+              provider: { type: string }
+              model: { type: string }
+              count: { type: integer, format: int64 }
+              costCents: { type: integer, format: int64 }
