@@ -26,6 +26,8 @@ paths:
         Accepts a sanitized AiContext and streams companion text tokens via
         Server-Sent Events. A trailing event may include suggested quick-reply chips.
         Backend processes ephemerally and stores no content.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -65,7 +67,15 @@ paths:
             2026-11, ONLY when the request's `capabilities` holds "lookup.v1" and it carries no
             `lookup` result: Wave needs phone data its context lacks; the turn's text ends there,
             the device answers from the phone and calls converse again with the same input plus
-            `lookup`; one round only); then `done` (empty data).
+            `lookup`; one round only); optional `degraded` (JSON {"stage":"provider_error"|"truncated",
+            "requestId": string} — RYP-018, ONLY when the request's `capabilities` holds "degraded.v1":
+            sent just before `done` when the reply was the provider-failure fallback line or was cut at
+            the token ceiling; it carries no content; the device reports it as a `wave_error` analytics
+            event with the request id; older apps never get it); then `done` (empty data). RYP-018 ·
+            the response carries `X-Request-Id` (the request's own when valid, else a new one), and
+            a degraded or failed stream is recorded in API health as `/v1/ai/converse:stream` 502.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
           content:
             text/event-stream:
               schema: { type: string }
@@ -796,6 +806,24 @@ components:
         Admin-console staff session (issued by /v1/admin/auth/login). The admin paths in this
         file require the ADMIN role.
 
+  # RYP-018 · one id per Wave turn, linking the device's error report, the backend logs and the
+  # provider call. Every request may carry it (the app sends the SAME id on every call of a turn:
+  # extract-log, extract-goals, converse and its lookup follow-up); the backend accepts 8–64
+  # letters, digits and dashes, otherwise makes a new random one, logs it on every line and echoes
+  # it. Random — never derived from the user, the message or the account.
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: 'RYP-018 · the Wave turn''s request id (8–64 of A–Z a–z 0–9 -); a missing or invalid one is replaced.'
+      schema: { type: string, pattern: '^[A-Za-z0-9-]{8,64}$' }
+
+  headers:
+    RequestId:
+      description: 'RYP-018 · the request id the backend logged this request under.'
+      schema: { type: string }
+
   responses:
     BadRequest:
       description: Invalid request (e.g., sanitization schema violation)
@@ -867,8 +895,8 @@ components:
           description: '2026-11 · the device-kept running summary of the conversation older than recentTurns'
         capabilities:
           type: [array, 'null']
-          items: { type: string, enum: [lookup.v1, markdown.v1, photo_safety.v2] }
-          description: '2026-11 · what this app build handles; "lookup.v1" = it answers the converse `lookup` event; "markdown.v1" = it renders bold, bullets and tables in Wave replies, so Wave may answer a table request with a markdown table. RYP-009 · "photo_safety.v2" (sent on /ai/food-vision) = it handles an estimate that carries BOTH the photo read and the caption''s non-Tier-1 safety result (`safety` + `safetyReply`). Older apps omit them and get neither.'
+          items: { type: string, enum: [lookup.v1, markdown.v1, photo_safety.v2, degraded.v1] }
+          description: '2026-11 · what this app build handles; "lookup.v1" = it answers the converse `lookup` event; "markdown.v1" = it renders bold, bullets and tables in Wave replies, so Wave may answer a table request with a markdown table. RYP-009 · "photo_safety.v2" (sent on /ai/food-vision) = it handles an estimate that carries BOTH the photo read and the caption''s non-Tier-1 safety result (`safety` + `safetyReply`). RYP-018 · "degraded.v1" (sent on /ai/converse) = it handles the converse `degraded` event. Older apps omit them and get neither.'
         lookup:
           oneOf: [ { $ref: '#/components/schemas/LookupResult' }, { type: 'null' } ]
           description: '2026-11 · the device answer to this turn''s lookup (on the follow-up converse call only)'
