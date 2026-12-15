@@ -46,7 +46,18 @@ paths:
             turn the device rolls back that turn's wellness writes and keeps nothing from it; in a
             photo-caption conversation a meal already logged from the photo before the event stays
             saved with its food Ryppl (D-5) and the Wave conversation Ryppl is withheld; older apps
-            ignore a `safety` payload without `tier`); `token` (delta text, repeated);
+            ignore a `safety` payload without `tier`) — or JSON
+            {"kind":"medication_safety","level":"urgent|overdose|error|interaction"} — RYP-009
+            Phase A; sent before the first `token` when the turn is neither Tier 1 nor a medical
+            emergency and the server recognises a possible medication problem the person reported
+            (urgent = suspected child ingestion, overdose = possible overdose, error = medication
+            error, interaction = possible interaction), or a message that follows up an open one; a
+            Tier 2 + medication-safety turn sends this instead of tier 2, and no late tier 1 follows
+            it; the reply is the server's locked copy for the level (never model text; wording a
+            draft pending clinical review); the device shows its medication-safety card for the level
+            (an unknown level is read as `error`), with no care card and no crisis flag, and keeps
+            nothing from the turn, as for an emergency; Wave text and voice only — the food-vision
+            caption check does not send it; older apps ignore it); `token` (delta text, repeated);
             optional `options` (JSON QuickReply[] — interactive chips split out of the text);
             optional `reminder` (JSON ReminderAction — V1.1 AC-03, emitted only after the user
             CONFIRMED a create/update/delete in Wave; the device applies it to its on-device
@@ -856,8 +867,8 @@ components:
           description: '2026-11 · the device-kept running summary of the conversation older than recentTurns'
         capabilities:
           type: [array, 'null']
-          items: { type: string, enum: [lookup.v1, markdown.v1] }
-          description: '2026-11 · what this app build handles; "lookup.v1" = it answers the converse `lookup` event; "markdown.v1" = it renders bold, bullets and tables in Wave replies, so Wave may answer a table request with a markdown table. Older apps omit them and get neither.'
+          items: { type: string, enum: [lookup.v1, markdown.v1, photo_safety.v2] }
+          description: '2026-11 · what this app build handles; "lookup.v1" = it answers the converse `lookup` event; "markdown.v1" = it renders bold, bullets and tables in Wave replies, so Wave may answer a table request with a markdown table. RYP-009 · "photo_safety.v2" (sent on /ai/food-vision) = it handles an estimate that carries BOTH the photo read and the caption''s non-Tier-1 safety result (`safety` + `safetyReply`). Older apps omit them and get neither.'
         lookup:
           oneOf: [ { $ref: '#/components/schemas/LookupResult' }, { type: 'null' } ]
           description: '2026-11 · the device answer to this turn''s lookup (on the follow-up converse call only)'
@@ -1203,6 +1214,15 @@ components:
             confidence 0; its `note` carries the locked safety words for older apps) — the same payload as the converse `safety` event: {"tier":1} for Tier 1,
             {"kind":"emergency"} for a medical emergency or its follow-up. Absent (no key) on every
             other response; Tier 2 alone is not flagged.
+            RYP-009 Phase A (D1–D3) · also {"kind":"medication_safety","level":…} for a medication-safety
+            caption (U1–U4, DRAFT pending clinical review). When the request's `capabilities` holds
+            "photo_safety.v2", an emergency or medication-safety caption NO LONGER stops the read: the
+            estimate is the normal read plus `safety` and `safetyReply`, and the app shows the safety
+            response first. Tier 1 always gets the empty estimate (photo not read). Without the
+            capability a flagged caption gets the empty estimate with the locked words in `note`: with
+            `safety` for Tier 1 / an emergency (as before), and WITHOUT `safety` for a medication-safety
+            caption — older apps accept only the two RYP-022 payloads, so they show `note` for that empty
+            read instead of rejecting an unknown payload.
           oneOf:
             - type: object
               required: [tier]
@@ -1214,6 +1234,18 @@ components:
               properties:
                 kind: { type: string, const: emergency }
               additionalProperties: false
+            - type: object
+              required: [kind, level]
+              properties:
+                kind: { type: string, const: medication_safety }
+                level: { type: string, enum: [urgent, overdose, error, interaction] }
+              additionalProperties: false
+        safetyReply:
+          type: string
+          description: >
+            RYP-009 Phase A · only with `safety` on a photo that WAS read (photo_safety.v2): the
+            server's locked words for the caption's emergency or medication-safety result (DRAFT copy,
+            pending clinical review). Never an AI reply; never says an amount is safe. Absent otherwise.
       additionalProperties: false
 
     # ---------- Minimal account data ----------
