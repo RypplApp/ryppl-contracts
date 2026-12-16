@@ -71,7 +71,15 @@ paths:
             "requestId": string} — RYP-018, ONLY when the request's `capabilities` holds "degraded.v1":
             sent just before `done` when the reply was the provider-failure fallback line or was cut at
             the token ceiling; it carries no content; the device reports it as a `wave_error` analytics
-            event with the request id; older apps never get it); then `done` (empty data). RYP-018 ·
+            event with the request id; older apps never get it); optional `visual` (JSON VisualPart —
+            VIS-02, additive: at most one per turn, sent after the last `token` and just before `done`
+            when Wave added a visual to a plan, schedule, recipe or "show my data" reply; a chart names
+            only a metric and period and carries no numbers — the device draws it from its own local
+            data; a plan_card opens the device's own plan screen; a recipe_card holds ingredient names
+            and steps with no digits; an image part is only a tap-to-illustrate suggestion, nothing is
+            generated; never sent on a turn with a `safety` event or a substance-boundary reply; the
+            reply text is always complete without it, and older apps ignore the unknown event); then
+            `done` (empty data). RYP-018 ·
             the response carries `X-Request-Id` (the request's own when valid, else a new one), and
             a degraded or failed stream is recorded in API health as `/v1/ai/converse:stream` 502.
           headers:
@@ -1124,6 +1132,76 @@ components:
         metric: { type: string, enum: [steps, sleep, weight, resting_hr, hrv, active_energy, workouts, mood] }
         days: { type: integer, minimum: 1, maximum: 90 }
         query: { type: string, minLength: 2, maxLength: 60 }
+
+    VisualPart:
+      description: >
+        VIS-02 · payload of the converse SSE `visual` event (schema version 1, validated
+        server-side; anything else is dropped). The reply text is complete without it; older
+        apps ignore the event. Clients must ignore a part whose `v` or `type` they don't know.
+      oneOf:
+        - $ref: '#/components/schemas/VisualChart'
+        - $ref: '#/components/schemas/VisualPlanCard'
+        - $ref: '#/components/schemas/VisualRecipeCard'
+        - $ref: '#/components/schemas/VisualImage'
+      discriminator:
+        propertyName: type
+        mapping:
+          chart: '#/components/schemas/VisualChart'
+          plan_card: '#/components/schemas/VisualPlanCard'
+          recipe_card: '#/components/schemas/VisualRecipeCard'
+          image: '#/components/schemas/VisualImage'
+
+    VisualChart:
+      type: object
+      description: 'A chart the device draws from its own local data. The server never sends numbers.'
+      required: [v, type, metric, period]
+      properties:
+        v: { type: integer, enum: [1] }
+        type: { type: string, enum: [chart] }
+        metric: { type: string, enum: [calories, protein, fiber, steps, workout_minutes, mood] }
+        period: { type: string, enum: [week, month] }
+      additionalProperties: false
+
+    VisualPlanCard:
+      type: object
+      description: "A card that opens the device's own validated plan screen of this kind."
+      required: [v, type, kind]
+      properties:
+        v: { type: integer, enum: [1] }
+        type: { type: string, enum: [plan_card] }
+        kind: { type: string, enum: [weekly_report, diet_plan, workout_plan, schedule] }
+      additionalProperties: false
+
+    VisualRecipeCard:
+      type: object
+      description: 'A recipe card. No digit anywhere (no quantities, calories, grams or times) and no unsafe diet/medical wording, alcohol or drugs.'
+      required: [v, type, dish, ingredients, steps]
+      properties:
+        v: { type: integer, enum: [1] }
+        type: { type: string, enum: [recipe_card] }
+        dish: { type: string, minLength: 1, maxLength: 60, description: 'Letters and spaces (an apostrophe or hyphen inside a name allowed)' }
+        ingredients:
+          type: array
+          minItems: 1
+          maxItems: 15
+          items: { type: string, minLength: 1, maxLength: 40, description: 'An ingredient name only' }
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { type: string, minLength: 1, maxLength: 160 }
+      additionalProperties: false
+
+    VisualImage:
+      type: object
+      description: 'A suggestion the device may show as a tap-to-illustrate button (POST /ai/illustration); nothing is generated server-side for this event. The topic already passed the illustration topic check.'
+      required: [v, type, kind, topic]
+      properties:
+        v: { type: integer, enum: [1] }
+        type: { type: string, enum: [image] }
+        kind: { type: string, enum: [recipe, scene] }
+        topic: { type: string, minLength: 1, maxLength: 60 }
+      additionalProperties: false
 
     LookupResult:
       type: object
