@@ -843,23 +843,27 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PlanResponse' }
-        '400': { $ref: '#/components/responses/BadRequest' }
+        '400':
+          description: 'VALIDATION_FAILED / MALFORMED_REQUEST (body validation), or BAD_REQUEST (the visual request itself)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '422':
           description: 'SAFETY_REDIRECT | DIET_NOT_AVAILABLE | PLAN_INVALID'
           content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '429':
           description: 'DAILY_LIMIT (visual.plans_per_user_daily)'
           content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '503':
           description: 'FEATURE_DISABLED (visual.plans_enabled) | AI_UNAVAILABLE'
           content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /ai/illustration:
     post:
@@ -872,6 +876,8 @@ paths:
         visual.illustrations_enabled is true and an image model and a price per image are configured.
         Reuses an OpenAI key Ryppl already has — Wave's Deep model if it is OpenAI, else an enabled
         OpenAI entry in AI Models — never a separate image key. Wave's own replies are unaffected.
+        The visual.* settings named here are server-side App Config; the image model id, the price per
+        image and the daily budget are server-only and are not sent to the app in /v1/config.
       parameters:
         - $ref: '#/components/parameters/RequestId'
       requestBody:
@@ -885,23 +891,30 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IllustrationResponse' }
-        '400': { $ref: '#/components/responses/BadRequest' }
+        '400':
+          description: 'VALIDATION_FAILED / MALFORMED_REQUEST (body validation), or BAD_REQUEST (the visual request itself)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '422':
           description: 'USE_CHART | TOPIC_NOT_ALLOWED | SAFETY_REDIRECT | CONTENT_BLOCKED'
           content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '429':
-          description: 'DAILY_LIMIT (visual.illustrations_per_user_daily) | BUDGET_EXHAUSTED (visual.illustration_daily_budget_cents)'
+          description: 'DAILY_LIMIT (visual.illustrations_per_user_daily) — a per-person quota'
           content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '503':
-          description: 'FEATURE_DISABLED (switch off, no image model, no price) | AI_UNAVAILABLE'
+          description: >
+            FEATURE_DISABLED (switch off, no image model, no price) | BUDGET_EXHAUSTED (the shared
+            daily budget visual.illustration_daily_budget_cents is spent for today — a service-wide
+            pause, not a per-person quota; try again tomorrow) | AI_UNAVAILABLE
           content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /admin/visual/usage:
     get:
@@ -1941,11 +1954,22 @@ components:
         kind: { type: string, enum: [weekly_report, diet_plan, workout_plan, schedule] }
         promptVersion: { type: string, description: 'Task prompt version, e.g. v1' }
         plan:
-          oneOf:
-            - { $ref: '#/components/schemas/WeeklyReportPlan' }
-            - { $ref: '#/components/schemas/DietPlan' }
-            - { $ref: '#/components/schemas/WorkoutPlan' }
-            - { $ref: '#/components/schemas/WellnessSchedule' }
+          type: object
+          description: >
+            The validated plan. Its shape is selected by the sibling `kind` (see allOf below):
+            weekly_report → WeeklyReportPlan, diet_plan → DietPlan, workout_plan → WorkoutPlan,
+            schedule → WellnessSchedule. (Not a oneOf: the open day shapes overlapped, so a oneOf
+            matched more than one branch for valid diet and schedule plans. The day and item objects
+            are also closed, exactly the keys the backend's PlanValidator writes.)
+      allOf:
+        - if: { properties: { kind: { const: weekly_report } }, required: [kind] }
+          then: { properties: { plan: { $ref: '#/components/schemas/WeeklyReportPlan' } } }
+        - if: { properties: { kind: { const: diet_plan } }, required: [kind] }
+          then: { properties: { plan: { $ref: '#/components/schemas/DietPlan' } } }
+        - if: { properties: { kind: { const: workout_plan } }, required: [kind] }
+          then: { properties: { plan: { $ref: '#/components/schemas/WorkoutPlan' } } }
+        - if: { properties: { kind: { const: schedule } }, required: [kind] }
+          then: { properties: { plan: { $ref: '#/components/schemas/WellnessSchedule' } } }
       additionalProperties: false
 
     PlanDay:
@@ -1969,6 +1993,7 @@ components:
       type: object
       required: [summary]
       properties:
+        status: { type: string, description: 'The area status from the request facts (available | partial | none); "none" when the facts gave none' }
         summary: { type: string }
         wins: { type: array, items: { type: string }, description: 'Empty when the area had no data' }
         attention: { type: array, items: { type: string } }
@@ -1988,6 +2013,8 @@ components:
               day: { $ref: '#/components/schemas/PlanDay' }
               meals:
                 type: array
+                minItems: 1
+                maxItems: 5
                 items:
                   type: object
                   required: [slot, name]
@@ -1995,6 +2022,8 @@ components:
                     slot: { type: string, enum: [breakfast, lunch, dinner, snack] }
                     name: { type: string, maxLength: 80, description: 'Dish name only — no calories, grams or portions' }
                     note: { type: [string, 'null'] }
+                  additionalProperties: false
+            additionalProperties: false
         note: { type: [string, 'null'] }
 
     WorkoutPlan:
@@ -2012,6 +2041,7 @@ components:
               day: { $ref: '#/components/schemas/PlanDay' }
               routineId: { type: [string, 'null'], description: 'A routine from options.routineIds; null = rest' }
               note: { type: [string, 'null'] }
+            additionalProperties: false
         note: { type: [string, 'null'] }
 
     WellnessSchedule:
@@ -2029,6 +2059,8 @@ components:
               day: { $ref: '#/components/schemas/PlanDay' }
               items:
                 type: array
+                minItems: 1
+                maxItems: 5
                 items:
                   type: object
                   required: [area, title]
@@ -2038,6 +2070,8 @@ components:
                     slot: { type: string, enum: [morning, afternoon, evening, anytime] }
                     time: { type: [string, 'null'], description: 'Only a time from options.times' }
                     routineId: { type: [string, 'null'] }
+                  additionalProperties: false
+            additionalProperties: false
         note: { type: [string, 'null'] }
 
     IllustrationRequest:
@@ -2045,7 +2079,7 @@ components:
       required: [kind, topic]
       properties:
         kind: { type: string, enum: [recipe, food, scene] }
-        topic: { type: string, maxLength: 120, description: 'A dish or scene name (letters only; numbers are refused)' }
+        topic: { type: string, minLength: 1, maxLength: 60, description: 'A dish or scene name (letters only; numbers are refused). At most 60 characters after runs of spaces are collapsed and the ends trimmed; a blank or longer topic gets 400 BAD_REQUEST.' }
       additionalProperties: false
 
     IllustrationResponse:
@@ -2088,8 +2122,8 @@ components:
             required: [day, kind, outcome, count, costCents]
             properties:
               day: { type: string, format: date }
-              kind: { type: string, description: 'plan:<kind> or illustration' }
-              outcome: { type: string, description: 'ok | invalid | blocked | failed | timeout | limit | budget | disabled | safety | rejected (topic refused)' }
+              kind: { type: string, enum: [weekly_report, diet_plan, workout_plan, schedule, illustration], description: 'A plan kind exactly as in PlanRequest.kind (no prefix), or illustration' }
+              outcome: { type: string, enum: [ok, invalid, blocked, failed, timeout, limit, budget, disabled, safety, rejected], description: 'rejected = illustration topic refused; rejected, budget, blocked and timeout occur for illustrations only' }
               count: { type: integer, format: int64 }
               costCents: { type: integer, format: int64 }
         perUser:
@@ -2100,11 +2134,15 @@ components:
             required: [subject, kind, count, costCents]
             properties:
               subject: { type: string }
-              kind: { type: string }
+              kind: { type: string, enum: [weekly_report, diet_plan, workout_plan, schedule, illustration] }
               count: { type: integer, format: int64 }
               costCents: { type: integer, format: int64 }
         perModel:
           type: array
+          description: >
+            Illustrations per provider and model. Only rows with a known provider and model are listed:
+            requests refused before a model was chosen (disabled, safety, rejected) are counted in
+            `daily` but not here, so provider and model are never null.
           items:
             type: object
             required: [provider, model, count, costCents]
