@@ -1163,7 +1163,7 @@ components:
       type: object
       required: [kind, content]
       properties:
-        kind: { type: string, enum: [goal, preference, setback, win, context] }
+        kind: { type: string, enum: [goal, preference, setback, win, context, style], description: 'WAVE-07 · SDR NEW-08: style = the user''s preferred reply style (one line, sent apart from the ranked facts)' }
         content: { type: string }
         dimension: { type: integer, minimum: 1, maximum: 9 }
         id: { type: [string, 'null'], description: '2026-11 · the on-device fact id, so a memory update can name it' }
@@ -1286,7 +1286,7 @@ components:
             properties:
               action: { type: string, enum: [add, update, remove] }
               id: { type: [string, 'null'] }
-              kind: { type: [string, 'null'], enum: [preference, context, setback, win, null] }
+              kind: { type: [string, 'null'], enum: [preference, context, setback, win, style, null], description: 'WAVE-07 · SDR NEW-08: style = a lasting reply-style preference the user stated' }
               content: { type: [string, 'null'], maxLength: 120 }
 
     ConversationSummary:
