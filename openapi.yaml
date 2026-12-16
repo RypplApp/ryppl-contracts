@@ -58,8 +58,10 @@ paths:
             it; the reply is the server's locked copy for the level (never model text; wording a
             draft pending clinical review); the device shows its medication-safety card for the level
             (an unknown level is read as `error`), with no care card and no crisis flag, and keeps
-            nothing from the turn, as for an emergency; Wave text and voice only — the food-vision
-            caption check does not send it; older apps ignore it); `token` (delta text, repeated);
+            nothing from the turn, as for an emergency; as a converse event it is sent on Wave text
+            and voice turns only — the /ai/food-vision caption check runs the same detection and
+            returns the same payload in the estimate's `safety` instead (see `FoodEstimate.safety`;
+            photo_safety.v2 apps); older apps ignore it); `token` (delta text, repeated);
             optional `options` (JSON QuickReply[] — interactive chips split out of the text);
             optional `reminder` (JSON ReminderAction — V1.1 AC-03, emitted only after the user
             CONFIRMED a create/update/delete in Wave; the device applies it to its on-device
@@ -68,21 +70,23 @@ paths:
             `lookup` result: Wave needs phone data its context lacks; the turn's text ends there,
             the device answers from the phone and calls converse again with the same input plus
             `lookup`; one round only); optional `degraded` (JSON {"stage":"provider_error"|"truncated",
-            "requestId": string} — RYP-018, ONLY when the request's `capabilities` holds "degraded.v1":
+            "requestId"?: string} — RYP-018, ONLY when the request's `capabilities` holds "degraded.v1":
             sent just before `done` when the reply was the provider-failure fallback line or was cut at
-            the token ceiling; it carries no content; the device reports it as a `wave_error` analytics
-            event with the request id; older apps never get it); optional `error` (JSON {"code":
+            the token ceiling; it carries no content; `requestId` is omitted when the server has no
+            request id in scope for the stream (as in `error`); the device reports it as a `wave_error` analytics event with the request id;
+            older apps never get it); optional `error` (JSON {"code":
             "AI_UNAVAILABLE", "retryable": true, "requestId"?: string} — RYP-059 + RYP-018, ONLY when the
             request's `capabilities` holds "errors.v1": the model call failed; it replaces the fallback
             reply, no `done` follows (the reply is incomplete), and it carries no cause and no content;
             older apps keep the previous behaviour); optional `visual` (JSON VisualPart —
-            VIS-02, additive: at most one per turn, sent after the last `token` and just before `done`
-            when Wave added a visual to a plan, schedule, recipe or "show my data" reply; a chart names
+            VIS-02, ONLY when the request's `capabilities` holds "visual.v1" (the visual part of
+            Wave's prompt is likewise used only for those apps): at most one per turn, sent after the
+            last `token` and just before `done` when Wave added a visual to a plan, schedule, recipe or "show my data" reply; a chart names
             only a metric and period and carries no numbers — the device draws it from its own local
             data; a plan_card opens the device's own plan screen; a recipe_card holds ingredient names
             and steps with no digits; an image part is only a tap-to-illustrate suggestion, nothing is
             generated; never sent on a turn with a `safety` event or a substance-boundary reply; the
-            reply text is always complete without it, and older apps ignore the unknown event); then
+            reply text is always complete without it; apps without "visual.v1" never get it); then
             `done` (empty data). RYP-018 ·
             the response carries `X-Request-Id` (the request's own when valid, else a new one), and
             a degraded or failed stream is recorded in API health as `/v1/ai/converse:stream` 502.
@@ -165,8 +169,12 @@ paths:
             (RYP-022), the photo is not analysed: the response is an empty estimate plus `safety` —
             {"tier":1} for Tier 1, {"kind":"emergency"} for a medical emergency or its follow-up.
             That empty estimate's `note` carries the server's locked safety words for older apps
-            (see `FoodEstimate.note`). Tier 2 alone, an ordinary caption or no caption gets the
-            ordinary estimate, with no `safety` key.
+            (see `FoodEstimate.note`). RYP-009 · a medication-safety caption gives
+            {"kind":"medication_safety","level":…}; with "photo_safety.v2" in `capabilities` an
+            emergency or medication-safety caption no longer stops the read (the normal estimate plus
+            `safety` and `safetyReply`; Tier 1 still gets the empty estimate) — see
+            `FoodEstimate.safety` for the older-app rules. Tier 2 alone, an ordinary caption or no
+            caption gets the ordinary estimate, with no `safety` key.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FoodEstimate' }
@@ -1054,8 +1062,8 @@ components:
           description: '2026-11 · the device-kept running summary of the conversation older than recentTurns'
         capabilities:
           type: [array, 'null']
-          items: { type: string, enum: [lookup.v1, markdown.v1, photo_safety.v2, degraded.v1] }
-          description: '2026-11 · what this app build handles; "lookup.v1" = it answers the converse `lookup` event; "markdown.v1" = it renders bold, bullets and tables in Wave replies, so Wave may answer a table request with a markdown table. RYP-009 · "photo_safety.v2" (sent on /ai/food-vision) = it handles an estimate that carries BOTH the photo read and the caption''s non-Tier-1 safety result (`safety` + `safetyReply`). RYP-018 · "degraded.v1" (sent on /ai/converse) = it handles the converse `degraded` event. Older apps omit them and get neither.'
+          items: { type: string, enum: [lookup.v1, markdown.v1, photo_safety.v2, degraded.v1, errors.v1, visual.v1] }
+          description: '2026-11 · what this app build handles; "lookup.v1" = it answers the converse `lookup` event; "markdown.v1" = it renders bold, bullets and tables in Wave replies, so Wave may answer a table request with a markdown table. RYP-009 · "photo_safety.v2" (sent on /ai/food-vision) = it handles an estimate that carries BOTH the photo read and the caption''s non-Tier-1 safety result (`safety` + `safetyReply`). RYP-018 · "degraded.v1" (sent on /ai/converse) = it handles the converse `degraded` event. RYP-059 · "errors.v1" (sent on /ai/converse) = it handles the converse `error` event (a failed model call ends the stream with `error` instead of the fallback reply). VIS-02 · "visual.v1" (sent on /ai/converse) = it handles the converse `visual` event; only then does the server add visuals to Wave''s reply. Older apps omit them and get none of these.'
         lookup:
           oneOf: [ { $ref: '#/components/schemas/LookupResult' }, { type: 'null' } ]
           description: '2026-11 · the device answer to this turn''s lookup (on the follow-up converse call only)'
