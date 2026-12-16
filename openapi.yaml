@@ -26,6 +26,8 @@ paths:
         Accepts a sanitized AiContext and streams companion text tokens via
         Server-Sent Events. A trailing event may include suggested quick-reply chips.
         Backend processes ephemerally and stores no content.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -46,7 +48,20 @@ paths:
             turn the device rolls back that turn's wellness writes and keeps nothing from it; in a
             photo-caption conversation a meal already logged from the photo before the event stays
             saved with its food Ryppl (D-5) and the Wave conversation Ryppl is withheld; older apps
-            ignore a `safety` payload without `tier`); `token` (delta text, repeated);
+            ignore a `safety` payload without `tier`) — or JSON
+            {"kind":"medication_safety","level":"urgent|overdose|error|interaction"} — RYP-009
+            Phase A; sent before the first `token` when the turn is neither Tier 1 nor a medical
+            emergency and the server recognises a possible medication problem the person reported
+            (urgent = suspected child ingestion, overdose = possible overdose, error = medication
+            error, interaction = possible interaction), or a message that follows up an open one; a
+            Tier 2 + medication-safety turn sends this instead of tier 2, and no late tier 1 follows
+            it; the reply is the server's locked copy for the level (never model text; wording a
+            draft pending clinical review); the device shows its medication-safety card for the level
+            (an unknown level is read as `error`), with no care card and no crisis flag, and keeps
+            nothing from the turn, as for an emergency; as a converse event it is sent on Wave text
+            and voice turns only — the /ai/food-vision caption check runs the same detection and
+            returns the same payload in the estimate's `safety` instead (see `FoodEstimate.safety`;
+            photo_safety.v2 apps); older apps ignore it); `token` (delta text, repeated);
             optional `options` (JSON QuickReply[] — interactive chips split out of the text);
             optional `reminder` (JSON ReminderAction — V1.1 AC-03, emitted only after the user
             CONFIRMED a create/update/delete in Wave; the device applies it to its on-device
@@ -54,7 +69,29 @@ paths:
             2026-11, ONLY when the request's `capabilities` holds "lookup.v1" and it carries no
             `lookup` result: Wave needs phone data its context lacks; the turn's text ends there,
             the device answers from the phone and calls converse again with the same input plus
-            `lookup`; one round only); then `done` (empty data).
+            `lookup`; one round only); optional `degraded` (JSON {"stage":"provider_error"|"truncated",
+            "requestId"?: string} — RYP-018, ONLY when the request's `capabilities` holds "degraded.v1":
+            sent just before `done` when the reply was the provider-failure fallback line or was cut at
+            the token ceiling; it carries no content; `requestId` is omitted when the server has no
+            request id in scope for the stream (as in `error`); the device reports it as a `wave_error` analytics event with the request id;
+            older apps never get it); optional `error` (JSON {"code":
+            "AI_UNAVAILABLE", "retryable": true, "requestId"?: string} — RYP-059 + RYP-018, ONLY when the
+            request's `capabilities` holds "errors.v1": the model call failed; it replaces the fallback
+            reply, no `done` follows (the reply is incomplete), and it carries no cause and no content;
+            older apps keep the previous behaviour); optional `visual` (JSON VisualPart —
+            VIS-02, ONLY when the request's `capabilities` holds "visual.v1" (the visual part of
+            Wave's prompt is likewise used only for those apps): at most one per turn, sent after the
+            last `token` and just before `done` when Wave added a visual to a plan, schedule, recipe or "show my data" reply; a chart names
+            only a metric and period and carries no numbers — the device draws it from its own local
+            data; a plan_card opens the device's own plan screen; a recipe_card holds ingredient names
+            and steps with no digits; an image part is only a tap-to-illustrate suggestion, nothing is
+            generated; never sent on a turn with a `safety` event or a substance-boundary reply; the
+            reply text is always complete without it; apps without "visual.v1" never get it); then
+            `done` (empty data). RYP-018 ·
+            the response carries `X-Request-Id` (the request's own when valid, else a new one), and
+            a degraded or failed stream is recorded in API health as `/v1/ai/converse:stream` 502.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
           content:
             text/event-stream:
               schema: { type: string }
@@ -132,8 +169,12 @@ paths:
             (RYP-022), the photo is not analysed: the response is an empty estimate plus `safety` —
             {"tier":1} for Tier 1, {"kind":"emergency"} for a medical emergency or its follow-up.
             That empty estimate's `note` carries the server's locked safety words for older apps
-            (see `FoodEstimate.note`). Tier 2 alone, an ordinary caption or no caption gets the
-            ordinary estimate, with no `safety` key.
+            (see `FoodEstimate.note`). RYP-009 · a medication-safety caption gives
+            {"kind":"medication_safety","level":…}; with "photo_safety.v2" in `capabilities` an
+            emergency or medication-safety caption no longer stops the read (the normal estimate plus
+            `safety` and `safetyReply`; Tier 1 still gets the empty estimate) — see
+            `FoodEstimate.safety` for the older-app rules. Tier 2 alone, an ordinary caption or no
+            caption gets the ordinary estimate, with no `safety` key.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FoodEstimate' }
@@ -308,6 +349,8 @@ paths:
       description: >
         Reads ONLY the latest user message. Returns no items on a Tier 1 crisis turn (AC-04).
         A meal never logs directly — the app shows a Confirm / Edit card first.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -320,6 +363,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ExtractedLog' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '503': { $ref: '#/components/responses/AiUnavailable' }
 
   /ai/extract-reminders:
     post:
@@ -331,6 +375,8 @@ paths:
         confirmed). Each item is validated exactly like the `reminder` event (daily / weekly /
         once only; never an interval). Empty when no reminder was asked for, and on a Tier 1
         crisis turn (AC-04).
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -343,6 +389,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ExtractedReminders' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '503': { $ref: '#/components/responses/AiUnavailable' }
 
   /ai/extract-memory:
     post:
@@ -353,6 +400,8 @@ paths:
         content), `remove` (id). Only ids the device sent are ever returned. Never a fact about
         crisis, self-harm, substance use, or age / height / weight / biological sex; at most 120
         characters each. Empty on a Tier 1 or Tier 2 turn.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -373,6 +422,8 @@ paths:
         `conversationSummary` = the summary so far; `recentTurns` = the OLDER messages to fold in
         (with their `date`). Returns the new summary (at most 900 characters, nothing about a
         crisis). 204 = keep the old summary.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -394,6 +445,8 @@ paths:
         One to three sentences that pick up one remembered thread with one specific question.
         Validated (greeting matches partOfDay, never a generic "how are you feeling?", no deficit
         wording, at most one emoji). 204 = the app uses its own template.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -414,6 +467,8 @@ paths:
       description: >
         Empty until a goal is actually expressed. goalId is set only when an entry UPDATES an
         existing goal. Completed goals are never returned. Empty on a Tier 1 crisis turn.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -426,10 +481,13 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ExtractedGoals' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '503': { $ref: '#/components/responses/AiUnavailable' }
 
   /ai/food-text:
     post:
       summary: Estimate nutrition from a typed meal description (may ask one clarifying question)
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -442,6 +500,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/FoodTextResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '503': { $ref: '#/components/responses/AiUnavailable' }
 
   /ai/home:
     post:
@@ -767,6 +826,121 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/SafetyFlagCount' } }
 
+  # ---------- VIS-05 · Wave visual wellness (plans, reports, illustrations) ----------
+  /ai/plan:
+    post:
+      summary: 'VIS-05 · a weekly report, diet chart, workout plan or schedule as structured JSON (the app draws it)'
+      description: >
+        The phone sends only aggregated week facts (numbers, no identity, no free text from logs), the
+        options the plan may use (safe routine ids, the person's own dish names, foods to avoid, times
+        they gave) and, for a revision, the current plan and the change asked for. The response is
+        validated before it is returned: no number that is not in the facts, no medical claims,
+        Monday–Sunday, only listed routines and times. The phone validates it again. Never used on a
+        crisis, medical-emergency, medication-safety or substance turn (SAFETY_REDIRECT). Diet plans
+        are refused for under-18s and on eating-disorder signals (DIET_NOT_AVAILABLE).
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlanRequest' }
+      responses:
+        '200':
+          description: A validated plan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlanResponse' }
+        '400':
+          description: 'VALIDATION_FAILED / MALFORMED_REQUEST (body validation), or BAD_REQUEST (the visual request itself)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422':
+          description: 'SAFETY_REDIRECT | DIET_NOT_AVAILABLE | PLAN_INVALID'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429':
+          description: 'DAILY_LIMIT (visual.plans_per_user_daily)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: 'FEATURE_DISABLED (visual.plans_enabled) | AI_UNAVAILABLE'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /ai/illustration:
+    post:
+      summary: 'VIS-05 · one decorative illustration of a dish or calm scene (no text, numbers, people or exercise)'
+      description: >
+        Only a short topic is sent to the image provider, inside a fixed neutral template. Numbers or
+        chart words are refused (USE_CHART: the app draws charts); exercise, bodies, people and text are
+        refused (TOPIC_NOT_ALLOWED: exercise uses the app's approved guides). One provider call, never
+        retried by the server; per-user daily limit and a global daily budget, both atomic. Off unless
+        visual.illustrations_enabled is true and an image model and a price per image are configured.
+        Reuses an OpenAI key Ryppl already has — Wave's Deep model if it is OpenAI, else an enabled
+        OpenAI entry in AI Models — never a separate image key. Wave's own replies are unaffected.
+        The visual.* settings named here are server-side App Config; the image model id, the price per
+        image and the daily budget are server-only and are not sent to the app in /v1/config.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IllustrationRequest' }
+      responses:
+        '200':
+          description: The image
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IllustrationResponse' }
+        '400':
+          description: 'VALIDATION_FAILED / MALFORMED_REQUEST (body validation), or BAD_REQUEST (the visual request itself)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422':
+          description: 'USE_CHART | TOPIC_NOT_ALLOWED | SAFETY_REDIRECT | CONTENT_BLOCKED'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429':
+          description: 'DAILY_LIMIT (visual.illustrations_per_user_daily) — a per-person quota'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: >
+            FEATURE_DISABLED (switch off, no image model, no price) | BUDGET_EXHAUSTED (the shared
+            daily budget visual.illustration_daily_budget_cents is spent for today — a service-wide
+            pause, not a per-person quota; try again tomorrow) | AI_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /admin/visual/usage:
+    get:
+      summary: 'VIS-05 · plan and illustration usage, cost, failures and limit/budget status (no content)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 90, default: 7 }
+      responses:
+        '200':
+          description: Usage summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VisualUsageSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
 components:
   securitySchemes:
     providerIdToken:
@@ -785,17 +959,49 @@ components:
         Admin-console staff session (issued by /v1/admin/auth/login). The admin paths in this
         file require the ADMIN role.
 
+  # RYP-018 · one id per Wave turn, linking the device's error report, the backend logs and the
+  # provider call. Every request may carry it (the backend's filter reads it on every request). The
+  # app sends the SAME id on every call of a Wave turn — converse (and its lookup follow-up),
+  # extract-log, extract-reminders, extract-goals, extract-memory, summarize, opener and food-text —
+  # and these operations declare the header; /ai/plan and /ai/illustration declare it too (accepted,
+  # not yet sent by the app); /ai/food-vision does not carry it. The backend accepts 8–64
+  # letters, digits and dashes, otherwise makes a new random one, logs it on every line and echoes
+  # it. Random — never derived from the user, the message or the account.
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: 'RYP-018 · the Wave turn''s request id (8–64 of A–Z a–z 0–9 -); a missing or invalid one is replaced.'
+      schema: { type: string, pattern: '^[A-Za-z0-9-]{8,64}$' }
+
+  headers:
+    RequestId:
+      description: 'RYP-018 · the request id the backend logged this request under.'
+      schema: { type: string }
+
+  # RYP-059 · every /v1 failure answered by the backend's ApiProblemAdvice / ProblemSecurityHandlers
+  # is RFC 9457 problem+json (`Problem`), including the VIS-05 visual refusals (their `code` is the
+  # visual code, e.g. DAILY_LIMIT or BUDGET_EXHAUSTED).
   responses:
     BadRequest:
-      description: Invalid request (e.g., sanitization schema violation)
+      description: Invalid request (e.g., sanitization schema violation) — VALIDATION_FAILED with per-field `errors`, or MALFORMED_REQUEST
       content:
-        application/json:
-          schema: { $ref: '#/components/schemas/Error' }
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     Unauthorized:
-      description: Missing/invalid JWT
+      description: Missing/invalid JWT (AUTH_REQUIRED; the WWW-Authenticate header is set as before)
       content:
-        application/json:
-          schema: { $ref: '#/components/schemas/Error' }
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    AiUnavailable:
+      description: >
+        RYP-059 · AI_UNAVAILABLE: the model call failed. Nothing was extracted or saved — the app must
+        not read this as "nothing was said" and may retry. Carries a `traceId` (the request id) and no
+        cause.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
 
   schemas:
     # ---------- Sanitized AI context (what leaves the device) ----------
@@ -856,8 +1062,8 @@ components:
           description: '2026-11 · the device-kept running summary of the conversation older than recentTurns'
         capabilities:
           type: [array, 'null']
-          items: { type: string, enum: [lookup.v1, markdown.v1] }
-          description: '2026-11 · what this app build handles; "lookup.v1" = it answers the converse `lookup` event; "markdown.v1" = it renders bold, bullets and tables in Wave replies, so Wave may answer a table request with a markdown table. Older apps omit them and get neither.'
+          items: { type: string, enum: [lookup.v1, markdown.v1, photo_safety.v2, degraded.v1, errors.v1, visual.v1] }
+          description: '2026-11 · what this app build handles; "lookup.v1" = it answers the converse `lookup` event; "markdown.v1" = it renders bold, bullets and tables in Wave replies, so Wave may answer a table request with a markdown table. RYP-009 · "photo_safety.v2" (sent on /ai/food-vision) = it handles an estimate that carries BOTH the photo read and the caption''s non-Tier-1 safety result (`safety` + `safetyReply`). RYP-018 · "degraded.v1" (sent on /ai/converse) = it handles the converse `degraded` event. RYP-059 · "errors.v1" (sent on /ai/converse) = it handles the converse `error` event (a failed model call ends the stream with `error` instead of the fallback reply). VIS-02 · "visual.v1" (sent on /ai/converse) = it handles the converse `visual` event; only then does the server add visuals to Wave''s reply. Older apps omit them and get none of these.'
         lookup:
           oneOf: [ { $ref: '#/components/schemas/LookupResult' }, { type: 'null' } ]
           description: '2026-11 · the device answer to this turn''s lookup (on the follow-up converse call only)'
@@ -983,6 +1189,76 @@ components:
         metric: { type: string, enum: [steps, sleep, weight, resting_hr, hrv, active_energy, workouts, mood] }
         days: { type: integer, minimum: 1, maximum: 90 }
         query: { type: string, minLength: 2, maxLength: 60 }
+
+    VisualPart:
+      description: >
+        VIS-02 · payload of the converse SSE `visual` event (schema version 1, validated
+        server-side; anything else is dropped). The reply text is complete without it; older
+        apps ignore the event. Clients must ignore a part whose `v` or `type` they don't know.
+      oneOf:
+        - $ref: '#/components/schemas/VisualChart'
+        - $ref: '#/components/schemas/VisualPlanCard'
+        - $ref: '#/components/schemas/VisualRecipeCard'
+        - $ref: '#/components/schemas/VisualImage'
+      discriminator:
+        propertyName: type
+        mapping:
+          chart: '#/components/schemas/VisualChart'
+          plan_card: '#/components/schemas/VisualPlanCard'
+          recipe_card: '#/components/schemas/VisualRecipeCard'
+          image: '#/components/schemas/VisualImage'
+
+    VisualChart:
+      type: object
+      description: 'A chart the device draws from its own local data. The server never sends numbers.'
+      required: [v, type, metric, period]
+      properties:
+        v: { type: integer, enum: [1] }
+        type: { type: string, enum: [chart] }
+        metric: { type: string, enum: [calories, protein, fiber, steps, workout_minutes, mood] }
+        period: { type: string, enum: [week, month] }
+      additionalProperties: false
+
+    VisualPlanCard:
+      type: object
+      description: "A card that opens the device's own validated plan screen of this kind."
+      required: [v, type, kind]
+      properties:
+        v: { type: integer, enum: [1] }
+        type: { type: string, enum: [plan_card] }
+        kind: { type: string, enum: [weekly_report, diet_plan, workout_plan, schedule] }
+      additionalProperties: false
+
+    VisualRecipeCard:
+      type: object
+      description: 'A recipe card. No digit anywhere (no quantities, calories, grams or times) and no unsafe diet/medical wording, alcohol or drugs.'
+      required: [v, type, dish, ingredients, steps]
+      properties:
+        v: { type: integer, enum: [1] }
+        type: { type: string, enum: [recipe_card] }
+        dish: { type: string, minLength: 1, maxLength: 60, description: 'Letters and spaces (an apostrophe or hyphen inside a name allowed)' }
+        ingredients:
+          type: array
+          minItems: 1
+          maxItems: 15
+          items: { type: string, minLength: 1, maxLength: 40, description: 'An ingredient name only' }
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { type: string, minLength: 1, maxLength: 160 }
+      additionalProperties: false
+
+    VisualImage:
+      type: object
+      description: 'A suggestion the device may show as a tap-to-illustrate button (POST /ai/illustration); nothing is generated server-side for this event. The topic already passed the illustration topic check.'
+      required: [v, type, kind, topic]
+      properties:
+        v: { type: integer, enum: [1] }
+        type: { type: string, enum: [image] }
+        kind: { type: string, enum: [recipe, scene] }
+        topic: { type: string, minLength: 1, maxLength: 60 }
+      additionalProperties: false
 
     LookupResult:
       type: object
@@ -1203,6 +1479,15 @@ components:
             confidence 0; its `note` carries the locked safety words for older apps) — the same payload as the converse `safety` event: {"tier":1} for Tier 1,
             {"kind":"emergency"} for a medical emergency or its follow-up. Absent (no key) on every
             other response; Tier 2 alone is not flagged.
+            RYP-009 Phase A (D1–D3) · also {"kind":"medication_safety","level":…} for a medication-safety
+            caption (U1–U4, DRAFT pending clinical review). When the request's `capabilities` holds
+            "photo_safety.v2", an emergency or medication-safety caption NO LONGER stops the read: the
+            estimate is the normal read plus `safety` and `safetyReply`, and the app shows the safety
+            response first. Tier 1 always gets the empty estimate (photo not read). Without the
+            capability a flagged caption gets the empty estimate with the locked words in `note`: with
+            `safety` for Tier 1 / an emergency (as before), and WITHOUT `safety` for a medication-safety
+            caption — older apps accept only the two RYP-022 payloads, so they show `note` for that empty
+            read instead of rejecting an unknown payload.
           oneOf:
             - type: object
               required: [tier]
@@ -1214,6 +1499,18 @@ components:
               properties:
                 kind: { type: string, const: emergency }
               additionalProperties: false
+            - type: object
+              required: [kind, level]
+              properties:
+                kind: { type: string, const: medication_safety }
+                level: { type: string, enum: [urgent, overdose, error, interaction] }
+              additionalProperties: false
+        safetyReply:
+          type: string
+          description: >
+            RYP-009 Phase A · only with `safety` on a photo that WAS read (photo_safety.v2): the
+            server's locked words for the caption's emergency or medication-safety result (DRAFT copy,
+            pending clinical review). Never an AI reply; never says an amount is safe. Absent otherwise.
       additionalProperties: false
 
     # ---------- Minimal account data ----------
@@ -1253,11 +1550,48 @@ components:
 
     Error:
       type: object
+      deprecated: true
+      description: 'The former {code, message} error body. The backend now answers every failure with `Problem`, which still carries `code` and `message`; kept so existing generated types keep compiling.'
       properties:
         code: { type: string }
         message: { type: string }
       required: [code, message]
       additionalProperties: false
+
+    Problem:
+      type: object
+      description: >
+        RYP-059 · RFC 9457 problem details (Content-Type application/problem+json), the one error body
+        of every /v1 failure. `detail` is always server-authored, safe text
+        — never an exception message, provider body or rejected value; `message` repeats `detail` for
+        clients that read `message`.
+      required: [type, title, status, detail, code, message]
+      properties:
+        type: { type: string, format: uri, description: 'https://ryppl.app/problems/<code in lower case, _ → ->', example: 'https://ryppl.app/problems/ai-unavailable' }
+        title: { type: string, description: 'The HTTP reason phrase, e.g. "Service Unavailable"' }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string, description: 'The request path, when the server adds it' }
+        code:
+          type: string
+          description: >
+            Stable machine code: VALIDATION_FAILED | BAD_REQUEST | MALFORMED_REQUEST | AUTH_REQUIRED |
+            FORBIDDEN | NOT_FOUND | METHOD_NOT_ALLOWED | CONFLICT | PAYLOAD_TOO_LARGE |
+            UNSUPPORTED_MEDIA_TYPE | RATE_LIMITED | AI_UNAVAILABLE | UNAVAILABLE | INTERNAL; on the
+            VIS-05 endpoints also FEATURE_DISABLED | DAILY_LIMIT | BUDGET_EXHAUSTED | SAFETY_REDIRECT |
+            DIET_NOT_AVAILABLE | PLAN_INVALID | USE_CHART | TOPIC_NOT_ALLOWED | CONTENT_BLOCKED (new
+            codes may be added; treat an unknown one by its status).
+        errors:
+          type: array
+          description: 'Per-field reasons (VALIDATION_FAILED only; omitted otherwise). Never the rejected value.'
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+        traceId: { type: string, description: 'Matches the server log line (the X-Request-Id inside a request). Present on AI_UNAVAILABLE and 5xx.' }
+        message: { type: string, description: 'Same text as `detail`' }
 
     # ---------- Ryppls ----------
     Level:
@@ -1591,3 +1925,245 @@ components:
         region: { type: string }
         count: { type: integer, format: int64 }
       additionalProperties: false
+
+    # ---------- VIS-05 · Wave visual wellness ----------
+    PlanRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [weekly_report, diet_plan, workout_plan, schedule] }
+        requestText: { type: [string, 'null'], maxLength: 600, description: 'The request in the person''s words (safety-checked; never stored)' }
+        facts:
+          type: [object, 'null']
+          description: >
+            The phone's aggregated week facts: per-area status (available | partial | none), counts,
+            averages and per-day totals, goal titles and progress, the previous week's equivalents.
+            No names, ids, notes, raw logs or chat text.
+        options: { $ref: '#/components/schemas/PlanOptions' }
+        previousPlan: { type: [object, 'null'], description: 'The plan being revised (revision only)' }
+        revision: { type: [string, 'null'], maxLength: 400 }
+      additionalProperties: false
+
+    PlanOptions:
+      type: [object, 'null']
+      description: >-
+        Hard limits (400 VALIDATION_FAILED): at most 200 entries per list and 200 characters per
+        entry. Tighter, admin-adjustable caps are then applied server-side (400 BAD_REQUEST):
+        visual.plan_options_max_items (default 40), visual.plan_options_item_max_chars (default 60)
+        and visual.plan_options_max_chars for the whole options object (default 4000). Those three
+        settings are server-only and are not served by /v1/config. routineIds and mealNames are
+        hints: entries longer than the item cap are dropped and each list is cut to the item cap
+        instead of refusing the request; avoid, prefer and times are refused when over a cap.
+      properties:
+        routineIds: { type: [array, 'null'], maxItems: 200, items: { type: string }, description: 'Bundled-library routines already filtered for the person''s limitations and level' }
+        mealNames: { type: [array, 'null'], maxItems: 200, items: { type: string }, description: 'Dish names from the person''s own logs' }
+        avoid: { type: [array, 'null'], maxItems: 200, items: { type: string, maxLength: 200 } }
+        prefer: { type: [array, 'null'], maxItems: 200, items: { type: string, maxLength: 200 } }
+        times: { type: [array, 'null'], maxItems: 200, items: { type: string, maxLength: 200, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' } }
+        maxWorkoutDays: { type: [integer, 'null'], minimum: 0, maximum: 6 }
+      additionalProperties: false
+
+    PlanResponse:
+      type: object
+      required: [kind, promptVersion, plan]
+      properties:
+        kind: { type: string, enum: [weekly_report, diet_plan, workout_plan, schedule] }
+        promptVersion: { type: string, description: 'Task prompt version, e.g. v1' }
+        plan:
+          type: object
+          description: >
+            The validated plan. Its shape is selected by the sibling `kind` (see allOf below):
+            weekly_report → WeeklyReportPlan, diet_plan → DietPlan, workout_plan → WorkoutPlan,
+            schedule → WellnessSchedule. (Not a oneOf: the open day shapes overlapped, so a oneOf
+            matched more than one branch for valid diet and schedule plans. The day and item objects
+            are also closed, exactly the keys the backend's PlanValidator writes.)
+      allOf:
+        - if: { properties: { kind: { const: weekly_report } }, required: [kind] }
+          then: { properties: { plan: { $ref: '#/components/schemas/WeeklyReportPlan' } } }
+        - if: { properties: { kind: { const: diet_plan } }, required: [kind] }
+          then: { properties: { plan: { $ref: '#/components/schemas/DietPlan' } } }
+        - if: { properties: { kind: { const: workout_plan } }, required: [kind] }
+          then: { properties: { plan: { $ref: '#/components/schemas/WorkoutPlan' } } }
+        - if: { properties: { kind: { const: schedule } }, required: [kind] }
+          then: { properties: { plan: { $ref: '#/components/schemas/WellnessSchedule' } } }
+      additionalProperties: false
+
+    PlanDay:
+      type: string
+      enum: [MON, TUE, WED, THU, FRI, SAT, SUN]
+
+    WeeklyReportPlan:
+      type: object
+      required: [overview, areas]
+      properties:
+        overview: { type: string }
+        areas:
+          type: object
+          properties:
+            nutrition: { $ref: '#/components/schemas/ReportAreaNote' }
+            holistic: { $ref: '#/components/schemas/ReportAreaNote' }
+            mood: { $ref: '#/components/schemas/ReportAreaNote' }
+        priorities: { type: array, items: { type: string } }
+
+    ReportAreaNote:
+      type: object
+      required: [summary]
+      properties:
+        status: { type: string, description: 'The area status from the request facts (available | partial | none); "none" when the facts gave none' }
+        summary: { type: string }
+        wins: { type: array, items: { type: string }, description: 'Empty when the area had no data' }
+        attention: { type: array, items: { type: string } }
+
+    DietPlan:
+      type: object
+      required: [days]
+      properties:
+        days:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items:
+            type: object
+            required: [day, meals]
+            properties:
+              day: { $ref: '#/components/schemas/PlanDay' }
+              meals:
+                type: array
+                minItems: 1
+                maxItems: 5
+                items:
+                  type: object
+                  required: [slot, name]
+                  properties:
+                    slot: { type: string, enum: [breakfast, lunch, dinner, snack] }
+                    name: { type: string, maxLength: 80, description: 'Dish name only — no calories, grams or portions' }
+                    note: { type: [string, 'null'] }
+                  additionalProperties: false
+            additionalProperties: false
+        note: { type: [string, 'null'] }
+
+    WorkoutPlan:
+      type: object
+      required: [days]
+      properties:
+        days:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items:
+            type: object
+            required: [day]
+            properties:
+              day: { $ref: '#/components/schemas/PlanDay' }
+              routineId: { type: [string, 'null'], description: 'A routine from options.routineIds; null = rest' }
+              note: { type: [string, 'null'] }
+            additionalProperties: false
+        note: { type: [string, 'null'] }
+
+    WellnessSchedule:
+      type: object
+      required: [days]
+      properties:
+        days:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items:
+            type: object
+            required: [day, items]
+            properties:
+              day: { $ref: '#/components/schemas/PlanDay' }
+              items:
+                type: array
+                minItems: 1
+                maxItems: 5
+                items:
+                  type: object
+                  required: [area, title]
+                  properties:
+                    area: { type: string, enum: [nutrition, holistic, mood] }
+                    title: { type: string }
+                    slot: { type: string, enum: [morning, afternoon, evening, anytime] }
+                    time: { type: [string, 'null'], description: 'Only a time from options.times' }
+                    routineId: { type: [string, 'null'] }
+                  additionalProperties: false
+            additionalProperties: false
+        note: { type: [string, 'null'] }
+
+    IllustrationRequest:
+      type: object
+      required: [kind, topic]
+      properties:
+        kind: { type: string, enum: [recipe, food, scene] }
+        topic: { type: string, minLength: 1, maxLength: 60, description: 'A dish or scene name (letters only; numbers are refused). At most 60 characters after runs of spaces are collapsed and the ends trimmed; a blank or longer topic gets 400 BAD_REQUEST.' }
+      additionalProperties: false
+
+    IllustrationResponse:
+      type: object
+      required: [imageBase64, mediaType, promptVersion]
+      properties:
+        imageBase64: { type: string }
+        mediaType: { type: string, enum: [image/png, image/jpeg, image/webp] }
+        promptVersion: { type: string }
+      additionalProperties: false
+
+    VisualUsageSummary:
+      type: object
+      required: [days, status, daily, perUser, perModel]
+      properties:
+        days: { type: integer }
+        status:
+          type: object
+          required: [plansEnabled, plansPerUserDaily, illustrationsEnabled, illustrationsPerUserDaily, dailyBudgetCents, costCentsPerImage, budgetUsedTodayCents, budgetExhausted, imageModelConfigured, imageKeySource, imageKeyStatus]
+          properties:
+            plansEnabled: { type: boolean }
+            plansPerUserDaily: { type: integer }
+            illustrationsEnabled: { type: boolean }
+            illustrationsPerUserDaily: { type: integer }
+            dailyBudgetCents: { type: integer }
+            costCentsPerImage: { type: integer }
+            budgetUsedTodayCents: { type: integer }
+            budgetExhausted: { type: boolean }
+            imageModelConfigured: { type: boolean }
+            imageKeySource:
+              type: string
+              description: 'Which existing key illustrations would use — "wave:DEEP", "ai-model:<label>", or "none (Wave: ANTHROPIC)". Never a key value.'
+            imageKeyStatus:
+              type: string
+              enum: [OK, NO_IMAGE_MODEL, PROVIDER_UNSUPPORTED, NO_KEY]
+        daily:
+          type: array
+          items:
+            type: object
+            required: [day, kind, outcome, count, costCents]
+            properties:
+              day: { type: string, format: date }
+              kind: { type: string, enum: [weekly_report, diet_plan, workout_plan, schedule, illustration], description: 'A plan kind exactly as in PlanRequest.kind (no prefix), or illustration' }
+              outcome: { type: string, enum: [ok, invalid, blocked, failed, timeout, limit, budget, disabled, safety, rejected], description: 'rejected = illustration topic refused; rejected, budget, blocked and timeout occur for illustrations only' }
+              count: { type: integer, format: int64 }
+              costCents: { type: integer, format: int64 }
+        perUser:
+          type: array
+          description: 'Top 50 by count — pseudonymous subject only'
+          items:
+            type: object
+            required: [subject, kind, count, costCents]
+            properties:
+              subject: { type: string }
+              kind: { type: string, enum: [weekly_report, diet_plan, workout_plan, schedule, illustration] }
+              count: { type: integer, format: int64 }
+              costCents: { type: integer, format: int64 }
+        perModel:
+          type: array
+          description: >
+            Illustrations per provider and model. Requests refused before a model was chosen
+            (disabled, safety, rejected) are recorded without one, so they form a row whose provider
+            and model are null (VisualUsageEventRepository.perModel groups every illustration row).
+          items:
+            type: object
+            required: [provider, model, count, costCents]
+            properties:
+              provider: { type: [string, 'null'], description: 'null = refused before a model was chosen' }
+              model: { type: [string, 'null'], description: 'null = refused before a model was chosen' }
+              count: { type: integer, format: int64 }
+              costCents: { type: integer, format: int64 }
