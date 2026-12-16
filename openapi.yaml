@@ -2148,14 +2148,14 @@ components:
         perModel:
           type: array
           description: >
-            Illustrations per provider and model. Only rows with a known provider and model are listed:
-            requests refused before a model was chosen (disabled, safety, rejected) are counted in
-            `daily` but not here, so provider and model are never null.
+            Illustrations per provider and model. Requests refused before a model was chosen
+            (disabled, safety, rejected) are recorded without one, so they form a row whose provider
+            and model are null (VisualUsageEventRepository.perModel groups every illustration row).
           items:
             type: object
             required: [provider, model, count, costCents]
             properties:
-              provider: { type: string }
-              model: { type: string }
+              provider: { type: [string, 'null'], description: 'null = refused before a model was chosen' }
+              model: { type: [string, 'null'], description: 'null = refused before a model was chosen' }
               count: { type: integer, format: int64 }
               costCents: { type: integer, format: int64 }
