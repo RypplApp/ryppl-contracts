@@ -1946,12 +1946,18 @@ components:
 
     PlanOptions:
       type: [object, 'null']
+      description: >-
+        Hard limits (400 VALIDATION_FAILED): at most 200 entries per list and 200 characters per
+        entry. Tighter, admin-adjustable caps are then applied server-side (400 BAD_REQUEST):
+        visual.plan_options_max_items (default 40), visual.plan_options_item_max_chars (default 60)
+        and visual.plan_options_max_chars for the whole options object (default 4000). Those three
+        settings are server-only and are not served by /v1/config.
       properties:
-        routineIds: { type: [array, 'null'], items: { type: string }, description: 'Bundled-library routines already filtered for the person''s limitations and level' }
-        mealNames: { type: [array, 'null'], items: { type: string }, description: 'Dish names from the person''s own logs' }
-        avoid: { type: [array, 'null'], items: { type: string } }
-        prefer: { type: [array, 'null'], items: { type: string } }
-        times: { type: [array, 'null'], items: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' } }
+        routineIds: { type: [array, 'null'], maxItems: 200, items: { type: string, maxLength: 200 }, description: 'Bundled-library routines already filtered for the person''s limitations and level' }
+        mealNames: { type: [array, 'null'], maxItems: 200, items: { type: string, maxLength: 200 }, description: 'Dish names from the person''s own logs' }
+        avoid: { type: [array, 'null'], maxItems: 200, items: { type: string, maxLength: 200 } }
+        prefer: { type: [array, 'null'], maxItems: 200, items: { type: string, maxLength: 200 } }
+        times: { type: [array, 'null'], maxItems: 200, items: { type: string, maxLength: 200, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' } }
         maxWorkoutDays: { type: [integer, 'null'], minimum: 0, maximum: 6 }
       additionalProperties: false
 
