@@ -71,7 +71,11 @@ paths:
             "requestId": string} — RYP-018, ONLY when the request's `capabilities` holds "degraded.v1":
             sent just before `done` when the reply was the provider-failure fallback line or was cut at
             the token ceiling; it carries no content; the device reports it as a `wave_error` analytics
-            event with the request id; older apps never get it); optional `visual` (JSON VisualPart —
+            event with the request id; older apps never get it); optional `error` (JSON {"code":
+            "AI_UNAVAILABLE", "retryable": true, "requestId"?: string} — RYP-059 + RYP-018, ONLY when the
+            request's `capabilities` holds "errors.v1": the model call failed; it replaces the fallback
+            reply, no `done` follows (the reply is incomplete), and it carries no cause and no content;
+            older apps keep the previous behaviour); optional `visual` (JSON VisualPart —
             VIS-02, additive: at most one per turn, sent after the last `token` and just before `done`
             when Wave added a visual to a plan, schedule, recipe or "show my data" reply; a chart names
             only a metric and period and carries no numbers — the device draws it from its own local
