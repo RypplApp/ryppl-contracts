@@ -343,6 +343,9 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/ScoreEvent' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: Missing clientEventId, or clientEventId longer than 54 characters
 
   # ---------- V1.1 AI surfaces (sanitized AiContext in, companion-voiced JSON out) ----------
   /ai/extract-log:
@@ -1690,7 +1693,7 @@ components:
       type: object
       required: [clientEventId, healthConnected]
       properties:
-        clientEventId: { type: string }
+        clientEventId: { type: string, maxLength: 54, description: 'each row stores it plus ":<area>" or ":health"; longer is a 400' }
         areasWithGoals: { type: array, items: { type: string, enum: [nutrition, holistic, mood] } }
         healthConnected: { type: boolean }
         tz: { type: string }
