@@ -1,6 +1,6 @@
 # CLAUDE.md — ryppl-contracts
 
-Single source of truth for the Ryppl API and the sanitized-AI-context schema: OpenAPI 3.1 (`openapi.yaml`) + JSON Schemas (`schemas/`). Mobile (Dart), backend (Java) and admin (TS) generate types from here. **These rules override default behavior.**
+Single source of truth for the Ryppl API and the sanitized-AI-context schema: OpenAPI 3.1 (`openapi.yaml`). Mobile (Dart), backend (Java) and admin (TS) generate types from here. **These rules override default behavior.**
 
 ## Rules
 1. **The sanitization boundary is enforced in schema.** `AiContext` is `additionalProperties: false`; no identifiers or raw PHI. A new field that could carry PHI off-device must be justified in review; the default is to keep it on-device. All `AiContext` fields stay optional.
