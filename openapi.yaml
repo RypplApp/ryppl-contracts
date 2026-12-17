@@ -178,6 +178,12 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FoodEstimate' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: >
+            Rejected before the photo is read: an empty `image`, a missing `image` or `context` part,
+            a `context` that is not valid JSON (or is null), or a `context` missing a required AiContext
+            field (sessionId, locale, partOfDay, intent). The reason names fields only, never values.
 
   /profile:
     get:
