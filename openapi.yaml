@@ -178,6 +178,12 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FoodEstimate' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: >
+            Rejected before the photo is read: an empty `image`, a missing `image` or `context` part,
+            a `context` that is not valid JSON (or is null), or a `context` missing a required AiContext
+            field (sessionId, locale, partOfDay, intent). The reason names fields only, never values.
 
   /profile:
     get:
@@ -288,7 +294,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AwardResult' }
-        '400': { $ref: '#/components/responses/BadRequest' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: Missing clientEventId/type, unknown type, clientEventId longer than 64 characters, or occurredAt in the future
     get:
       summary: Score History log, newest first
       parameters:
@@ -341,6 +349,9 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/ScoreEvent' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: Missing clientEventId, or clientEventId longer than 54 characters
 
   # ---------- V1.1 AI surfaces (sanitized AiContext in, companion-voiced JSON out) ----------
   /ai/extract-log:
@@ -643,6 +654,93 @@ paths:
       responses:
         '204': { description: 'Counted' }
         '400': { $ref: '#/components/responses/BadRequest' }
+
+  # ---------- App config, session and analytics (audit A27) ----------
+  /config:
+    get:
+      summary: The app's rule numbers (public, read at cold start)
+      description: >
+        A flat map of setting name → value for every active setting (backend PublicConfigController,
+        defaults in AppConfigRules). Public, so it can be read before sign-in. Server-only settings
+        (AppConfigRules.SERVER_ONLY_KEYS: model names, spend, server caps) are never served. Integer and
+        boolean settings come back typed; string and list settings come back as strings (a list is its
+        raw JSON-array string, which the app decodes); a stored value that does not parse comes back as
+        its raw string.
+      security: []
+      responses:
+        '200':
+          description: Active settings
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  oneOf:
+                    - { type: integer }
+                    - { type: boolean }
+                    - { type: string }
+
+  /auth/session:
+    post:
+      summary: Exchange the Apple/Google ID token (once, at sign-in) for a backend session token
+      description: >
+        Public. The backend verifies the provider's ID token (provider JWKS) and returns its own session
+        token, which the app then sends as the Bearer on every authenticated call and renews with
+        /auth/renew. The request fields are not validated individually: a missing or unknown provider,
+        or a missing, invalid or expired ID token, is a 401, not a 400.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SessionRequest' }
+      responses:
+        '200':
+          description: Session issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: '"Unknown provider" or "Invalid or expired provider token"'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /auth/renew:
+    post:
+      summary: Renew the session (called on app open)
+      description: >
+        The Bearer here is the backend session token obtained from /auth/session (not the provider ID
+        token). A valid session token returns a fresh one for the same subject and provider. No request
+        body.
+      responses:
+        '200':
+          description: Fresh session token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /events:
+    post:
+      summary: Upload a batch of anonymous app analytics events
+      description: >
+        The Bearer here is the backend session token obtained from /auth/session. One upload carries the
+        install and session ids once, an optional coarse age band, and up to 500 events. Accepted without
+        an error but not stored as sent: an event with a missing or blank name is skipped; an ageBand
+        outside the seven known bands is stored as none; a missing ts, or one earlier than the analytics
+        retention period or more than 5 minutes ahead of the server, is replaced by the server's time
+        (audit A14). A batch with no events list is accepted and stores nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventBatch' }
+      responses:
+        '202': { description: 'Accepted (no body)' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   # ---------- Admin (staff session; ADMIN role) ----------
   /admin/companions:
@@ -1163,7 +1261,7 @@ components:
       type: object
       required: [kind, content]
       properties:
-        kind: { type: string, enum: [goal, preference, setback, win, context] }
+        kind: { type: string, enum: [goal, preference, setback, win, context, style], description: 'WAVE-07 · SDR NEW-08: style = the user''s preferred reply style (one line, sent apart from the ranked facts)' }
         content: { type: string }
         dimension: { type: integer, minimum: 1, maximum: 9 }
         id: { type: [string, 'null'], description: '2026-11 · the on-device fact id, so a memory update can name it' }
@@ -1286,7 +1384,7 @@ components:
             properties:
               action: { type: string, enum: [add, update, remove] }
               id: { type: [string, 'null'] }
-              kind: { type: [string, 'null'], enum: [preference, context, setback, win, null] }
+              kind: { type: [string, 'null'], enum: [preference, context, setback, win, style, null], description: 'WAVE-07 · SDR NEW-08: style = a lasting reply-style preference the user stated' }
               content: { type: [string, 'null'], maxLength: 120 }
 
     ConversationSummary:
@@ -1632,7 +1730,7 @@ components:
       type: object
       required: [clientEventId, type]
       properties:
-        clientEventId: { type: string, description: 'idempotency key' }
+        clientEventId: { type: string, maxLength: 64, description: 'idempotency key; longer is a 400 (never stored)' }
         type: { type: string, description: 'catalog code, e.g. food_logged' }
         occurredAt: { type: string, format: date-time }
         tz: { type: string, description: 'IANA zone (caps apply per local day)' }
@@ -1688,7 +1786,7 @@ components:
       type: object
       required: [clientEventId, healthConnected]
       properties:
-        clientEventId: { type: string }
+        clientEventId: { type: string, maxLength: 54, description: 'each row stores it plus ":<area>" or ":health"; longer is a 400' }
         areasWithGoals: { type: array, items: { type: string, enum: [nutrition, holistic, mood] } }
         healthConnected: { type: boolean }
         tz: { type: string }
@@ -2167,3 +2265,40 @@ components:
               model: { type: [string, 'null'], description: 'null = refused before a model was chosen' }
               count: { type: integer, format: int64 }
               costCents: { type: integer, format: int64 }
+
+    # Audit A27 · POST /auth/session, /auth/renew and /events (backend SessionController, AnalyticsController).
+    SessionRequest:
+      type: object
+      required: [provider, idToken]
+      properties:
+        provider: { type: string, enum: [apple, google], description: 'Matched case-insensitively; anything else is a 401' }
+        idToken: { type: string, description: 'The provider''s OIDC ID token from on-device sign-in' }
+
+    SessionResponse:
+      type: object
+      required: [token, expiresIn]
+      properties:
+        token: { type: string, description: 'Backend session token — the Bearer for authenticated calls' }
+        expiresIn: { type: integer, format: int64, description: 'Lifetime in seconds (ryppl.user.session-days, default 60 days)' }
+
+    EventBatch:
+      type: object
+      required: [installId]
+      properties:
+        installId: { type: string, minLength: 1, maxLength: 255, description: 'Random id minted once on the device; must not be blank' }
+        sessionId: { type: [string, 'null'], maxLength: 255 }
+        ageBand:
+          type: [string, 'null']
+          maxLength: 32
+          description: 'Coarse band: under-18, 18-24, 25-34, 35-44, 45-54, 55-64 or 65-plus; any other value is stored as none'
+        events:
+          type: [array, 'null']
+          maxItems: 500
+          items: { $ref: '#/components/schemas/AnalyticsEvent' }
+
+    AnalyticsEvent:
+      type: object
+      properties:
+        name: { type: [string, 'null'], maxLength: 255, description: 'A missing or blank name skips the event' }
+        param: { type: [string, 'null'], maxLength: 255 }
+        ts: { type: [integer, 'null'], format: int64, description: 'Epoch milliseconds; missing or out of range → the server''s time' }

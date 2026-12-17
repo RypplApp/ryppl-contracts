@@ -8,11 +8,10 @@
 
 ## What's here
 - `openapi.yaml` — OpenAPI 3.1: endpoints + schemas (`AiContext`, `Insight`, `Card`, `Milestone`, `FoodEstimate`, minimal account types).
-- `schemas/` — standalone JSON Schemas where a non-HTTP artifact needs one (e.g. the on-device card-answer payloads).
 
 ## The two load-bearing ideas
 1. **The sanitization boundary is enforced in schema.** `AiContext` is `additionalProperties: false` and explicitly forbids identifiers/raw PHI. The device assembles + validates against it; the backend persists no conversation content.
-2. **Auth is not in the API.** Users sign in on-device via Google/Apple; the provider ID token (JWT) is sent as a Bearer header and **verified at the edge** (stateless, pseudonymous `sub`). The backend mints no token and runs no login system. See the `security` block in `openapi.yaml`.
+2. **Auth.** Users sign in on-device with Google/Apple; the app exchanges the provider ID token (JWT) once for a backend-minted session token (`account/session` in the backend) and sends that as the Bearer. The subject is pseudonymous and there is no password login.
 
 ## Codegen
 ```bash
