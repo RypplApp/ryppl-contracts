@@ -288,7 +288,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AwardResult' }
-        '400': { $ref: '#/components/responses/BadRequest' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: Missing clientEventId/type, unknown type, clientEventId longer than 64 characters, or occurredAt in the future
     get:
       summary: Score History log, newest first
       parameters:
@@ -1632,7 +1634,7 @@ components:
       type: object
       required: [clientEventId, type]
       properties:
-        clientEventId: { type: string, description: 'idempotency key' }
+        clientEventId: { type: string, maxLength: 64, description: 'idempotency key; longer is a 400 (never stored)' }
         type: { type: string, description: 'catalog code, e.g. food_logged' }
         occurredAt: { type: string, format: date-time }
         tz: { type: string, description: 'IANA zone (caps apply per local day)' }
