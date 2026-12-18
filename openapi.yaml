@@ -296,7 +296,7 @@ paths:
               schema: { $ref: '#/components/schemas/AwardResult' }
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Missing clientEventId/type, unknown type, clientEventId longer than 64 characters, or occurredAt in the future
+          description: Missing clientEventId/type, unknown type, or clientEventId longer than 64 characters
     get:
       summary: Score History log, newest first
       parameters:
@@ -1732,8 +1732,14 @@ components:
       properties:
         clientEventId: { type: string, maxLength: 64, description: 'idempotency key; longer is a 400 (never stored)' }
         type: { type: string, description: 'catalog code, e.g. food_logged' }
-        occurredAt: { type: string, format: date-time }
-        tz: { type: string, description: 'IANA zone (caps apply per local day)' }
+        occurredAt:
+          type: string
+          format: date-time
+          description: >
+            When the action happened (RYP-025 · SDR P-03). More than 2 local days old: counted on the day it
+            arrives. More than 5 minutes in the future: accepted and booked at the server's receipt time (not
+            a 400).
+        tz: { type: string, description: 'IANA zone (caps apply per local day). An unknown name uses the last valid zone this user sent (UTC if none).' }
         area: { type: string, enum: [nutrition, holistic, mood] }
         goalRef: { type: string, description: 'opaque on-device goal id — never goal text' }
       additionalProperties: false
