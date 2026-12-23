@@ -192,6 +192,7 @@ paths:
             Rejected before the photo is read: an empty `image`, a missing `image` or `context` part,
             a `context` that is not valid JSON (or is null), or a `context` missing a required AiContext
             field (sessionId, locale, partOfDay, intent). The reason names fields only, never values.
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
 
   /profile:
     get:
@@ -383,6 +384,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ExtractedLog' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
         '503': { $ref: '#/components/responses/AiUnavailable' }
 
   /ai/extract-goal-checkins:
@@ -396,6 +398,9 @@ paths:
         server. Nothing is saved anywhere: the app asks the person to confirm before it stores a
         self-reported day on the device, kept apart from health-app data. Empty on a Tier 1 crisis
         turn (AC-04). Separate from /ai/extract-log, whose prompt and schema are unchanged.
+        Server-side gate (PR #68 review): unless the admin app_config flag `goals.wave_checkins_enabled`
+        is true (default true since the product owner approved it on 23 Dec 2026; ADMIN-only write), the server runs no extraction and calls no model and
+        answers 200 `{"checkins":[]}`.
       parameters:
         - $ref: '#/components/parameters/RequestId'
       requestBody:
@@ -548,6 +553,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/FoodTextResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
         '503': { $ref: '#/components/responses/AiUnavailable' }
 
   /ai/home:
@@ -1139,8 +1145,13 @@ components:
         same key, within ~10 minutes) gets the stored 2xx response — byte-identical, with
         `Idempotent-Replayed: true` — and no second model call; a retry while the first is still
         running waits for it (503 AI_UNAVAILABLE if it is still running after the wait). A failed
-        first attempt is never stored, so its retry runs normally. Missing or malformed → the request
-        runs exactly as without it (never a 400).
+        first attempt is never stored, so its retry runs normally. Also never stored (PR #68 review): a
+        204, an empty body, an empty JSON result (`[]`, `{}`, or every field null / empty / 0 / false,
+        e.g. `{"checkins":[]}`) and a server fallback — their retry calls the model again. The request
+        body is part of the stored entry (SHA-256 of the JSON bytes; for multipart, of each part's name
+        and bytes, so a new boundary does not matter): the same key with a DIFFERENT body is never
+        replayed and never run — 422 `IDEMPOTENCY_KEY_REUSED`; send a new key. Missing or malformed →
+        the request runs exactly as without it (never a 400).
       schema: { type: string, pattern: '^[A-Za-z0-9-]{16,64}$' }
 
   headers:
@@ -1159,6 +1170,14 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
     Unauthorized:
       description: Missing/invalid JWT (AUTH_REQUIRED; the WWW-Authenticate header is set as before)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    IdempotencyKeyReused:
+      description: >
+        RYP-047 review · IDEMPOTENCY_KEY_REUSED: this Idempotency-Key was already used (same account and
+        path, within ~10 minutes) for a request with a different body. Nothing was run or replayed;
+        send a new key.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
