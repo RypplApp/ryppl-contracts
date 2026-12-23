@@ -263,6 +263,7 @@ paths:
       description: >
         Server-side data is removed immediately; completesBy is the outer bound shown to the
         user ("within 30 days" — backups age out within it). The app wipes the device itself.
+        The account's user feedback (POST /feedback) is deleted in the same transaction.
       responses:
         '200':
           description: Deletion accepted
@@ -1095,6 +1096,200 @@ paths:
               schema: { $ref: '#/components/schemas/VisualUsageSummary' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
+  # ---------- User feedback (MVP) ----------
+  # Profile › Send feedback. The person's own words, sent only when they tap Send: a category, a message, an
+  # optional 1–5 rating and suggestion, and the app version / platform. Never chats, health data, photos,
+  # memories or tokens. Stored under the pseudonymous subject only; ADMIN-only to read; deleted with the
+  # account (DELETE /account). Off until app_config `feedback.enabled` (default false) is switched on.
+  /feedback:
+    post:
+      operationId: submitFeedback
+      summary: 'User feedback · send one feedback message (5 an hour, 20 a day per person)'
+      description: >
+        `clientId` is a UUID the app makes once per form: sending the same form again (a retry after a
+        timeout) never stores a second copy — the answer is 200 with the first submission's receipt. The same
+        `clientId` with a different category, rating, message or suggestion is refused with 409 (not a retry).
+        Metadata (`appVersion`, `platform`, `osVersion`) is best effort: an unexpected value is dropped,
+        never a refusal. Text is trimmed (any Unicode space) and control, bidi-override, zero-width and
+        unpaired-surrogate characters are removed (ZWJ/ZWNJ kept); a message with nothing visible left is 400.
+        Fields must have their exact JSON types: a rating of 4.9 or "5", or a numeric message, is 400
+        MALFORMED_REQUEST (no coercion).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeedbackRequest' }
+      responses:
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackReceipt' }
+        '200':
+          description: The same form (clientId) was already stored — its receipt, nothing new stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackReceipt' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: >
+            AUTH_REQUIRED · missing/invalid session token, or the account was deleted (DELETE /account): its tokens —
+            old or renewed with /auth/renew — can't add feedback until a fresh POST /auth/session sign-in.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '404':
+          description: 'NOT_FOUND · feedback is switched off (app_config feedback.enabled = false)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: 'CONFLICT · this clientId was already sent with different content; send it as new feedback (new clientId)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429':
+          description: 'RATE_LIMITED · more than 5 submissions in the last hour or 20 in the last day'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /admin/feedback:
+    get:
+      operationId: listFeedback
+      summary: 'User feedback · paged list, newest first, with filters and search (ADMIN only; VIEWER 403)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { $ref: '#/components/parameters/FeedbackCategoryFilter' }
+        - { $ref: '#/components/parameters/FeedbackStatusFilter' }
+        - { $ref: '#/components/parameters/FeedbackRatingFilter' }
+        - { $ref: '#/components/parameters/FeedbackPlatformFilter' }
+        - { $ref: '#/components/parameters/FeedbackAppVersionFilter' }
+        - { $ref: '#/components/parameters/FeedbackSearch' }
+        - { $ref: '#/components/parameters/FeedbackFrom' }
+        - { $ref: '#/components/parameters/FeedbackTo' }
+        - name: offset
+          in: query
+          required: false
+          description: 'Rounded down to a multiple of limit; not a whole number is 400'
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          required: false
+          description: 'Clamped to 1–200; not a whole number is 400'
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/feedback/summary:
+    get:
+      operationId: getFeedbackSummary
+      summary: 'User feedback · counts by category, status, rating, platform and app version, and the average rating (ADMIN only)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - name: days
+          in: query
+          required: false
+          description: 'Clamped to 1–365; not a whole number is 400'
+          schema: { type: integer, minimum: 1, maximum: 365, default: 30 }
+      responses:
+        '200':
+          description: Summary of the last `days` days
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/feedback/export.csv:
+    get:
+      operationId: exportFeedbackCsv
+      summary: 'User feedback · CSV export of the filtered rows, newest first, at most 5,000 (ADMIN only)'
+      description: >
+        UTF-8 with a byte-order mark, CRLF rows, every cell quoted; a cell starting with = + - @, tab or CR is
+        prefixed with an apostrophe so a spreadsheet shows it as text (CSV formula injection). Columns:
+        reference, created_at, category, rating, status, platform, app_version, os_version, message,
+        suggestion, internal_note, updated_by, updated_at. The pseudonymous subject is not exported.
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { $ref: '#/components/parameters/FeedbackCategoryFilter' }
+        - { $ref: '#/components/parameters/FeedbackStatusFilter' }
+        - { $ref: '#/components/parameters/FeedbackRatingFilter' }
+        - { $ref: '#/components/parameters/FeedbackPlatformFilter' }
+        - { $ref: '#/components/parameters/FeedbackAppVersionFilter' }
+        - { $ref: '#/components/parameters/FeedbackSearch' }
+        - { $ref: '#/components/parameters/FeedbackFrom' }
+        - { $ref: '#/components/parameters/FeedbackTo' }
+      responses:
+        '200':
+          description: The CSV file (Content-Disposition attachment; Cache-Control no-store)
+          headers:
+            X-Export-Truncated:
+              description: '"true" when more rows matched than the 5,000-row cap (only the newest 5,000 are in the file)'
+              schema: { type: string, enum: ['true', 'false'] }
+            X-Export-Matched:
+              description: 'How many rows matched the filters'
+              schema: { type: integer, format: int64 }
+          content:
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/feedback/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 'The feedback id (a malformed id is 404)'
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getFeedback
+      summary: 'User feedback · one row in full (ADMIN only)'
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: The feedback
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: reviewFeedback
+      summary: 'User feedback · set the status and/or the internal note (ADMIN only); records the staff email and time'
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeedbackUpdate' }
+      responses:
+        '200':
+          description: The updated feedback
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: 'CONFLICT · ifUpdatedAt was given and the row has been updated since (another admin saved first)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
 components:
   securitySchemes:
     providerIdToken:
@@ -1142,6 +1337,51 @@ components:
         first attempt is never stored, so its retry runs normally. Missing or malformed → the request
         runs exactly as without it (never a 400).
       schema: { type: string, pattern: '^[A-Za-z0-9-]{16,64}$' }
+    # User feedback · the admin list / export filters (all optional; an unknown value simply matches nothing).
+    FeedbackCategoryFilter:
+      name: category
+      in: query
+      required: false
+      schema: { $ref: '#/components/schemas/FeedbackCategory' }
+    FeedbackStatusFilter:
+      name: status
+      in: query
+      required: false
+      schema: { $ref: '#/components/schemas/FeedbackStatus' }
+    FeedbackRatingFilter:
+      name: rating
+      in: query
+      required: false
+      description: 'Exactly this rating; not a number is 400'
+      schema: { type: integer, minimum: 1, maximum: 5 }
+    FeedbackPlatformFilter:
+      name: platform
+      in: query
+      required: false
+      schema: { type: string, enum: [android, ios, other] }
+    FeedbackAppVersionFilter:
+      name: appVersion
+      in: query
+      required: false
+      schema: { type: string, maxLength: 40 }
+    FeedbackSearch:
+      name: q
+      in: query
+      required: false
+      description: 'Case-insensitive text in the message or suggestion (% and _ are literal), or an exact reference such as FB-7K3Q9'
+      schema: { type: string }
+    FeedbackFrom:
+      name: from
+      in: query
+      required: false
+      description: 'First UTC day, inclusive (YYYY-MM-DD, year 2000–2100); malformed or out of range is 400'
+      schema: { type: string, format: date }
+    FeedbackTo:
+      name: to
+      in: query
+      required: false
+      description: 'Last UTC day, inclusive (YYYY-MM-DD, year 2000–2100); malformed or out of range is 400'
+      schema: { type: string, format: date }
 
   headers:
     RequestId:
@@ -1167,6 +1407,16 @@ components:
         RYP-059 · AI_UNAVAILABLE: the model call failed. Nothing was extracted or saved — the app must
         not read this as "nothing was said" and may retry. Carries a `traceId` (the request id) and no
         cause.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Signed in but not allowed (FORBIDDEN), e.g. a VIEWER on an ADMIN-only path
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: The item doesn't exist (NOT_FOUND)
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -2393,3 +2643,108 @@ components:
         name: { type: [string, 'null'], maxLength: 255, description: 'A missing or blank name skips the event' }
         param: { type: [string, 'null'], maxLength: 255 }
         ts: { type: [integer, 'null'], format: int64, description: 'Epoch milliseconds; missing or out of range → the server''s time' }
+
+    # ---------- User feedback (MVP) ----------
+    FeedbackCategory:
+      type: string
+      enum: [app_experience, bug, ai_companion, feature_request, design_navigation, other]
+      description: 'App experience · Bug / technical issue · AI companion / Wave · Feature request · Design / navigation · Other'
+
+    FeedbackStatus:
+      type: string
+      enum: [new, reviewed, in_progress, resolved]
+
+    FeedbackRequest:
+      type: object
+      required: [clientId, category, message]
+      properties:
+        clientId: { type: string, format: uuid, description: 'Made once per form by the app; the same form sent again is not stored twice' }
+        category: { $ref: '#/components/schemas/FeedbackCategory' }
+        rating: { type: [integer, 'null'], minimum: 1, maximum: 5, description: 'Optional overall rating' }
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: >
+            Required; not only whitespace. Length is counted in UTF-16 code units (Java String.length, the app's
+            counter, the admin textarea): most characters count 1, an emoji or other character outside the Basic
+            Multilingual Plane counts 2. JSON Schema's maxLength counts code points, so a body with emoji that
+            passes maxLength can still be refused (400) — 2000 UTF-16 units is the binding limit.
+        suggestion: { type: [string, 'null'], maxLength: 1000, description: 'At most 1000 UTF-16 code units (as message)' }
+        appVersion: { type: [string, 'null'], maxLength: 100, description: 'e.g. 1.0.0+125; kept only if it is 1–40 of A–Z a–z 0–9 . _ + -' }
+        platform: { type: [string, 'null'], maxLength: 100, description: 'android | ios; anything else is stored as other' }
+        osVersion: { type: [string, 'null'], maxLength: 100, description: 'e.g. Android 14; kept only if it is 1–40 of A–Z a–z 0–9 . _ + - and spaces' }
+
+    FeedbackReceipt:
+      type: object
+      required: [id, reference, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string, pattern: '^FB-[23456789ABCDEFGHJKMNPQRSTVWXYZ]{5}$', description: 'Short code shown to the person, e.g. FB-7K3Q9' }
+        createdAt: { type: string, format: date-time }
+
+    FeedbackItem:
+      type: object
+      description: 'One feedback row for ADMIN staff. `subject` is the pseudonymous account id (usr_…), never a name or email.'
+      required: [id, reference, subject, category, message, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string }
+        subject: { type: string }
+        category: { $ref: '#/components/schemas/FeedbackCategory' }
+        rating: { type: [integer, 'null'], minimum: 1, maximum: 5 }
+        message: { type: string }
+        suggestion: { type: [string, 'null'] }
+        appVersion: { type: [string, 'null'] }
+        platform: { type: [string, 'null'], enum: [android, ios, other, null] }
+        osVersion: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/FeedbackStatus' }
+        internalNote: { type: [string, 'null'], description: 'Staff only; never shown to the person' }
+        updatedBy: { type: [string, 'null'], description: 'Staff email of the last status / note change' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: [string, 'null'], format: date-time }
+
+    FeedbackPage:
+      type: object
+      required: [total, offset, limit, items]
+      properties:
+        total: { type: integer, format: int64 }
+        offset: { type: integer, description: 'The page start actually used (a multiple of limit)' }
+        limit: { type: integer }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FeedbackItem' }
+
+    FeedbackUpdate:
+      type: object
+      description: 'A status, a note, or both (otherwise 400). A blank internalNote clears it.'
+      properties:
+        status: { $ref: '#/components/schemas/FeedbackStatus' }
+        internalNote: { type: [string, 'null'], maxLength: 4000, description: 'At most 4000 UTF-16 code units' }
+        ifUpdatedAt:
+          type: [string, 'null']
+          maxLength: 40
+          description: >
+            Optional precondition: the item's updatedAt as the editor last saw it ("" if it had never been updated).
+            When given and the row has changed since, the save is refused with 409. Absent = no check.
+
+    FeedbackSummary:
+      type: object
+      required: [days, total, byCategory, byStatus, byRating, byPlatform, topAppVersions]
+      properties:
+        days: { type: integer }
+        total: { type: integer, format: int64 }
+        averageRating: { type: [number, 'null'], description: 'Of rated feedback, 2 decimals; null when none was rated' }
+        byCategory: { type: object, additionalProperties: { type: integer, format: int64 }, description: 'Every category, 0 included' }
+        byStatus: { type: object, additionalProperties: { type: integer, format: int64 }, description: 'Every status, 0 included' }
+        byRating: { type: object, additionalProperties: { type: integer, format: int64 }, description: '"1"…"5" and "none" (not rated)' }
+        byPlatform: { type: object, additionalProperties: { type: integer, format: int64 }, description: 'android / ios / other / none' }
+        topAppVersions:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required: [appVersion, count]
+            properties:
+              appVersion: { type: string, description: '"none" when not reported' }
+              count: { type: integer, format: int64 }
