@@ -78,7 +78,9 @@ paths:
             "AI_UNAVAILABLE", "retryable": true, "requestId"?: string} — RYP-059 + RYP-018, ONLY when the
             request's `capabilities` holds "errors.v1": the model call failed; it replaces the fallback
             reply, no `done` follows (the reply is incomplete), and it carries no cause and no content;
-            older apps keep the previous behaviour); optional `visual` (JSON VisualPart —
+            RYP-029 · `"partial": true` is added when some reply text had already been sent as `token`
+            events this turn (the app shows that text as a cut-off reply with Retry); without it, no
+            reply text was sent; the code stays AI_UNAVAILABLE; older apps keep the previous behaviour); optional `visual` (JSON VisualPart —
             VIS-02, ONLY when the request's `capabilities` holds "visual.v1" (the visual part of
             Wave's prompt is likewise used only for those apps): at most one per turn, sent after the
             last `token` and just before `done` when Wave added a visual to a plan, schedule, recipe or "show my data" reply; a chart names
@@ -87,7 +89,11 @@ paths:
             and steps with no digits; an image part is only a tap-to-illustrate suggestion, nothing is
             generated; never sent on a turn with a `safety` event or a substance-boundary reply; the
             reply text is always complete without it; apps without "visual.v1" never get it); then
-            `done` (empty data). RYP-018 ·
+            `done` (empty data). RYP-029 · a technical failure of the primary model before the
+            first `token` may be answered by an admin-assigned backup model of a different provider,
+            once, with the identical instructions and the same reply checks; never after the first
+            `token`, never on a `safety` / substance-boundary turn; the events above are unchanged
+            (no backup is assigned until separately authorised). RYP-018 ·
             the response carries `X-Request-Id` (the request's own when valid, else a new one), and
             a degraded or failed stream is recorded in API health as `/v1/ai/converse:stream` 502.
           headers:
@@ -152,6 +158,8 @@ paths:
       description: >
         Multipart; the image is processed ephemerally for estimation and NOT stored.
         The device keeps the photo locally and persists only the confirmed estimate.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -362,6 +370,7 @@ paths:
         A meal never logs directly — the app shows a Confirm / Edit card first.
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -373,6 +382,33 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ExtractedLog' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '503': { $ref: '#/components/responses/AiUnavailable' }
+
+  /ai/extract-goal-checkins:
+    post:
+      summary: Goals the latest message says were fully done, for the app to offer as goal check-ins
+      description: >
+        Goal tracking (21 Dec 2026, additive). Reads ONLY the latest user message. Returns the ids of
+        the person's own goals (from the request's `goals`) whose every part they say they actually
+        did, today or on an earlier day they name (`daysAgo` 0–7). Plans, wishes, questions, partial
+        completion and ambiguous matches return nothing. Ids not in the request are dropped by the
+        server. Nothing is saved anywhere: the app asks the person to confirm before it stores a
+        self-reported day on the device, kept apart from health-app data. Empty on a Tier 1 crisis
+        turn (AC-04). Separate from /ai/extract-log, whose prompt and schema are unchanged.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiContext' }
+      responses:
+        '200':
+          description: Candidate goal check-ins (empty when none)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExtractedGoalCheckins' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '503': { $ref: '#/components/responses/AiUnavailable' }
 
@@ -499,6 +535,7 @@ paths:
       summary: Estimate nutrition from a typed meal description (may ask one clarifying question)
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -713,13 +750,31 @@ paths:
       description: >
         The Bearer here is the backend session token obtained from /auth/session (not the provider ID
         token). A valid session token returns a fresh one for the same subject and provider. No request
-        body.
+        body. RYP-030: the fresh token keeps the session id and the original sign-in time, so it never
+        expires later than 90 days after sign-in (ryppl.user.max-session-days); after that, and after
+        /auth/signout of this session or DELETE /account, renew is a 401 AUTH_REQUIRED and the app signs
+        in again. A token issued before RYP-030 (no session id) is still accepted; renew upgrades it and
+        its 90 days start then.
       responses:
         '200':
           description: Fresh session token
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SessionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/signout:
+    post:
+      summary: Sign out this device (ends this session only)
+      description: >
+        RYP-030 (decision D3). The Bearer is the backend session token. Ends the session of the device that
+        sends it: this token and every renewal of the same sign-in are refused from then on (401
+        AUTH_REQUIRED on every authenticated call, on every backend instance). Sessions on the user's other
+        devices are not affected. A token issued before RYP-030 ends only itself. No request body. The app
+        calls it before clearing its stored token; it may treat any failure (offline, 401) as signed out
+        locally. Idempotent for a valid token; once ended, the same token gets 401.
+      responses:
+        '204': { description: 'Signed out on this device (no body)' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
   /events:
@@ -938,6 +993,7 @@ paths:
         are refused for under-18s and on eating-disorder signals (DIET_NOT_AVAILABLE).
       parameters:
         - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1072,6 +1128,20 @@ components:
       required: false
       description: 'RYP-018 · the Wave turn''s request id (8–64 of A–Z a–z 0–9 -); a missing or invalid one is replaced.'
       schema: { type: string, pattern: '^[A-Za-z0-9-]{8,64}$' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >
+        RYP-047 · optional, on every non-streaming POST /ai/* call (not /ai/converse). A new random id
+        (e.g. a UUID; 16–64 of A–Z a–z 0–9 -) per logical request, sent again ONLY on the manual retry
+        of that same request. A retry of a request that already completed (same account, same path,
+        same key, within ~10 minutes) gets the stored 2xx response — byte-identical, with
+        `Idempotent-Replayed: true` — and no second model call; a retry while the first is still
+        running waits for it (503 AI_UNAVAILABLE if it is still running after the wait). A failed
+        first attempt is never stored, so its retry runs normally. Missing or malformed → the request
+        runs exactly as without it (never a 400).
+      schema: { type: string, pattern: '^[A-Za-z0-9-]{16,64}$' }
 
   headers:
     RequestId:
@@ -1470,6 +1540,21 @@ components:
         reminders:
           type: array
           items: { $ref: '#/components/schemas/ReminderAction' }
+
+    ExtractedGoalCheckins:
+      type: object
+      required: [checkins]
+      properties:
+        checkins:
+          type: array
+          items:
+            type: object
+            required: [goalId, daysAgo]
+            properties:
+              goalId: { type: string, description: 'an id from the request goals (opaque on-device UUID)' }
+              daysAgo: { type: integer, minimum: 0, maximum: 7, description: '0 = today, 1 = yesterday' }
+            additionalProperties: false
+      additionalProperties: false
 
     ExtractedLog:
       type: object
@@ -2285,7 +2370,7 @@ components:
       required: [token, expiresIn]
       properties:
         token: { type: string, description: 'Backend session token — the Bearer for authenticated calls' }
-        expiresIn: { type: integer, format: int64, description: 'Lifetime in seconds (ryppl.user.session-days, default 60 days)' }
+        expiresIn: { type: integer, format: int64, description: 'Lifetime in seconds (ryppl.user.session-days, default 60 days; RYP-030: never past 90 days after the original sign-in, so it can be shorter)' }
 
     EventBatch:
       type: object
