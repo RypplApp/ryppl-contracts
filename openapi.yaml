@@ -1100,7 +1100,8 @@ paths:
   # Profile › Send feedback. The person's own words, sent only when they tap Send: a category, a message, an
   # optional 1–5 rating and suggestion, and the app version / platform. Never chats, health data, photos,
   # memories or tokens. Stored under the pseudonymous subject only; ADMIN-only to read; deleted with the
-  # account (DELETE /account). Off until app_config `feedback.enabled` (default false) is switched on.
+  # account (DELETE /account). For every user: on by default; app_config `feedback.enabled` = false is a developer
+  # kill switch (the app hides the form and this answers 404).
   /feedback:
     post:
       operationId: submitFeedback
@@ -1139,7 +1140,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '404':
-          description: 'NOT_FOUND · feedback is switched off (app_config feedback.enabled = false)'
+          description: 'NOT_FOUND · feedback is switched off by a developer (app_config feedback.enabled = false; on by default)'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
