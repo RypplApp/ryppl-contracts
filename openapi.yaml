@@ -263,6 +263,7 @@ paths:
       description: >
         Server-side data is removed immediately; completesBy is the outer bound shown to the
         user ("within 30 days" — backups age out within it). The app wipes the device itself.
+        The account's user feedback (POST /feedback) is deleted in the same transaction.
       responses:
         '200':
           description: Deletion accepted
