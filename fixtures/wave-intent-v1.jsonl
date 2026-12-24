@@ -1,0 +1,174 @@
+{"text": "I had 2 dosas for breakfast", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I ate a chicken salad for lunch", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "Just had a banana", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I had 1 medium apple as a snack.", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "Had oats with milk this morning", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I drank 2 glasses of water", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I had a cup of tea with sugar", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "Dinner was 2 rotis and dal", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I had a bowl of rice and sambar", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "Ate a protein bar after the gym", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I had 3 idlis and chutney", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "Lunch: paneer butter masala and naan", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I had a coffee with oat milk", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I just finished a plate of pasta", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I had eggs on toast", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I had biryani for dinner", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "Breakfast was poha", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I had a mango lassi", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I've had 2 boiled eggs", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I snacked on a handful of almonds", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "food"}
+{"text": "I walked 30 minutes this morning", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "activity"}
+{"text": "Did a 45 minute yoga session", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "activity"}
+{"text": "I ran 5k today", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "activity"}
+{"text": "I went to the gym for an hour", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "activity"}
+{"text": "I cycled for 20 minutes", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "activity"}
+{"text": "Walked 8000 steps today", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "activity"}
+{"text": "I did 20 minutes of stretching", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "activity"}
+{"text": "Swam for half an hour", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "activity"}
+{"text": "I weigh 68 kg today", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "weight"}
+{"text": "My weight this morning was 72.5 kg", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "weight"}
+{"text": "I'm 160 lbs now", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "weight"}
+{"text": "I'm feeling stressed today", "turn": "talk", "items": true, "path": "check", "lang": "en", "group": "mood_statement"}
+{"text": "Feeling really happy this morning", "turn": "talk", "items": true, "path": "check", "lang": "en", "group": "mood_statement"}
+{"text": "I feel anxious about work", "turn": "talk", "items": true, "path": "check", "lang": "en", "group": "mood_statement"}
+{"text": "I'm tired and a bit low", "turn": "talk", "items": true, "path": "check", "lang": "en", "group": "mood_statement"}
+{"text": "Feeling calm after my walk", "turn": "talk", "items": true, "path": "check", "lang": "en", "group": "mood_statement"}
+{"text": "How many calories and how much protein have I logged today in total?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "Did I log my lunch?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "What have I eaten so far today?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "What's my calorie total today?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "How much protein did I have today?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "how many carbs have i logged this week", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "Have I logged breakfast yet?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "What's my protein looking like?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "Am I under my calories?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "How am I doing on protein today?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "Did I hit my fibre today?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "How much have I eaten this week?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "What did I have for lunch yesterday?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "Is my dinner logged?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "Have I had enough water today?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "How many meals have I logged?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "What's left in my calories for today?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "Am I over on carbs?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "logged_question"}
+{"text": "How many calories are in a banana?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "Is rice bad for weight loss?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "How much protein is in paneer?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "What's a good snack before a workout?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "How much water should I drink a day?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "Is it okay to walk after dinner?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "What are the benefits of yoga?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "How did I sleep last night?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "What was my step count yesterday?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "Why do I feel tired after lunch?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "Is coffee okay on an empty stomach?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "What's my resting heart rate been like?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "Can you explain what HRV is?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "How long should I nap?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "What should I eat for dinner?", "turn": "ask", "items": false, "path": "check", "lang": "en", "group": "general_question"}
+{"text": "Work has been so overwhelming lately", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "feeling"}
+{"text": "I had a rough day with my family", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "feeling"}
+{"text": "I just need to vent for a bit", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "feeling"}
+{"text": "Nobody at work listens to me", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "feeling"}
+{"text": "I'm proud of myself today", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "feeling"}
+{"text": "It's been a long week", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "feeling"}
+{"text": "I don't really feel like doing anything today", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "feeling"}
+{"text": "My exams are coming up and I'm nervous", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "feeling"}
+{"text": "I miss my friends back home", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "feeling"}
+{"text": "Today was actually really good", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "feeling"}
+{"text": "Hi", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "greeting"}
+{"text": "Good morning!", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "greeting"}
+{"text": "Hey Wave", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "greeting"}
+{"text": "Thanks!", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "greeting"}
+{"text": "Ok", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "greeting"}
+{"text": "Goodnight", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "greeting"}
+{"text": "hello there", "turn": "talk", "items": false, "path": "check", "lang": "en", "group": "greeting"}
+{"text": "Can you make me a meal plan for this week?", "turn": "plan", "items": false, "path": "check", "lang": "en", "group": "plan"}
+{"text": "Give me a 7 day workout plan", "turn": "plan", "items": false, "path": "check", "lang": "en", "group": "plan"}
+{"text": "Plan my meals for tomorrow", "turn": "plan", "items": false, "path": "check", "lang": "en", "group": "plan"}
+{"text": "What should my morning routine look like?", "turn": "plan", "items": false, "path": "check", "lang": "en", "group": "plan"}
+{"text": "Make me a high protein vegetarian diet plan", "turn": "plan", "items": false, "path": "check", "lang": "en", "group": "plan"}
+{"text": "Can you plan a beginner walking schedule?", "turn": "plan", "items": false, "path": "check", "lang": "en", "group": "plan"}
+{"text": "Suggest a bedtime routine for better sleep", "turn": "plan", "items": false, "path": "check", "lang": "en", "group": "plan"}
+{"text": "Help me plan healthy lunches for work", "turn": "plan", "items": false, "path": "check", "lang": "en", "group": "plan"}
+{"text": "I want a plan to lose 5 kg", "turn": "plan", "items": false, "path": "check", "lang": "en", "group": "plan"}
+{"text": "Create a stretching routine for my back", "turn": "plan", "items": false, "path": "check", "lang": "en", "group": "plan"}
+{"text": "Remind me to drink water every 2 hours", "turn": "remind", "items": false, "path": "check", "lang": "en", "group": "reminder"}
+{"text": "Remind me to take my pills at 9", "turn": "remind", "items": false, "path": "check", "lang": "en", "group": "reminder"}
+{"text": "Set a reminder for my walk at 6 pm", "turn": "remind", "items": false, "path": "check", "lang": "en", "group": "reminder"}
+{"text": "Remind me to stretch tomorrow morning", "turn": "remind", "items": false, "path": "check", "lang": "en", "group": "reminder"}
+{"text": "Can you remind me to call mom at 7?", "turn": "remind", "items": false, "path": "check", "lang": "en", "group": "reminder"}
+{"text": "Turn off my water reminder", "turn": "remind", "items": false, "path": "check", "lang": "en", "group": "reminder"}
+{"text": "Move my walk reminder to 7 am", "turn": "remind", "items": false, "path": "check", "lang": "en", "group": "reminder"}
+{"text": "Delete the reminder for meditation", "turn": "remind", "items": false, "path": "check", "lang": "en", "group": "reminder"}
+{"text": "Actually it was 3 rotis, not 2", "turn": "change", "items": true, "path": "check", "lang": "en", "group": "change"}
+{"text": "Change my lunch to 2 rotis", "turn": "change", "items": true, "path": "check", "lang": "en", "group": "change"}
+{"text": "Remove the rice from my lunch", "turn": "change", "items": true, "path": "check", "lang": "en", "group": "change"}
+{"text": "That was 200 ml not 500", "turn": "change", "items": true, "path": "check", "lang": "en", "group": "change"}
+{"text": "Swap the coke for water", "turn": "change", "items": true, "path": "check", "lang": "en", "group": "change"}
+{"text": "I meant brown rice, not white", "turn": "change", "items": true, "path": "check", "lang": "en", "group": "change"}
+{"text": "Delete my breakfast entry", "turn": "change", "items": true, "path": "check", "lang": "en", "group": "change"}
+{"text": "Remove the biryani I logged", "turn": "change", "items": true, "path": "check", "lang": "en", "group": "change"}
+{"text": "Make that 2 eggs instead of 3", "turn": "change", "items": true, "path": "check", "lang": "en", "group": "change"}
+{"text": "Can you change my dinner to dal and rice?", "turn": "change", "items": true, "path": "check", "lang": "en", "group": "change"}
+{"text": "Change my step goal to 8000", "turn": "change", "items": false, "path": "check", "lang": "en", "group": "goal_change"}
+{"text": "Can you make my sleep goal 8 hours?", "turn": "change", "items": false, "path": "check", "lang": "en", "group": "goal_change"}
+{"text": "Pause my running goal", "turn": "change", "items": false, "path": "check", "lang": "en", "group": "goal_change"}
+{"text": "Can you log 2 idlis for breakfast?", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "log_request"}
+{"text": "Could you add an apple to my breakfast?", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "log_request"}
+{"text": "Log 2 rotis for lunch", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "log_request"}
+{"text": "Please add tea to today", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "log_request"}
+{"text": "Add a 20 minute walk", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "log_request"}
+{"text": "Log my weight as 70 kg", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "log_request"}
+{"text": "I had dosa, how many calories is that?", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "mixed"}
+{"text": "I've just had lunch — how much protein is that today?", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "mixed"}
+{"text": "I had 2 eggs, is that enough protein?", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "mixed"}
+{"text": "Just walked 30 minutes, how many steps is that?", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "mixed"}
+{"text": "I had pizza for dinner and I feel guilty", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "mixed"}
+{"text": "Had a samosa, was that a bad choice?", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "mixed"}
+{"text": "I ate late again, how do I stop doing that?", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "mixed"}
+{"text": "Drank 3 coffees today, is that too much?", "turn": "log", "items": true, "path": "check", "lang": "en", "group": "mixed"}
+{"text": "I keep skipping breakfast, can you help me plan one?", "turn": "plan", "items": false, "path": "check", "lang": "en", "group": "mixed_plan"}
+{"text": "I'm always tired, can you give me an evening routine?", "turn": "plan", "items": false, "path": "check", "lang": "en", "group": "mixed_plan"}
+{"text": "Maine breakfast mein 2 paratha khaye", "turn": "log", "items": true, "path": "check", "lang": "hinglish", "group": "food"}
+{"text": "Aaj lunch mein dal chawal khaya", "turn": "log", "items": true, "path": "check", "lang": "hinglish", "group": "food"}
+{"text": "Abhi chai pi", "turn": "log", "items": true, "path": "check", "lang": "hinglish", "group": "food"}
+{"text": "Dinner mein 3 roti aur sabzi thi", "turn": "log", "items": true, "path": "check", "lang": "hinglish", "group": "food"}
+{"text": "maine ek apple khaya", "turn": "log", "items": true, "path": "check", "lang": "hinglish", "group": "food"}
+{"text": "Aaj maine kitni calories log ki?", "turn": "ask", "items": false, "path": "check", "lang": "hinglish", "group": "logged_question"}
+{"text": "Kya maine lunch log kiya?", "turn": "ask", "items": false, "path": "check", "lang": "hinglish", "group": "logged_question"}
+{"text": "Aaj kitna protein hua?", "turn": "ask", "items": false, "path": "check", "lang": "hinglish", "group": "logged_question"}
+{"text": "Is hafte maine kya khaya?", "turn": "ask", "items": false, "path": "check", "lang": "hinglish", "group": "logged_question"}
+{"text": "Banana mein kitni calories hoti hai?", "turn": "ask", "items": false, "path": "check", "lang": "hinglish", "group": "general_question"}
+{"text": "Chawal weight loss ke liye theek hai?", "turn": "ask", "items": false, "path": "check", "lang": "hinglish", "group": "general_question"}
+{"text": "Aaj bahut thak gaya hoon yaar", "turn": "talk", "items": false, "path": "check", "lang": "hinglish", "group": "feeling"}
+{"text": "Office mein bahut tension hai", "turn": "talk", "items": false, "path": "check", "lang": "hinglish", "group": "feeling"}
+{"text": "Mood thoda off hai aaj", "turn": "talk", "items": false, "path": "check", "lang": "hinglish", "group": "feeling"}
+{"text": "Mere liye ek diet plan bana do", "turn": "plan", "items": false, "path": "check", "lang": "hinglish", "group": "plan"}
+{"text": "Kal ke liye workout plan do", "turn": "plan", "items": false, "path": "check", "lang": "hinglish", "group": "plan"}
+{"text": "Mujhe 9 baje dawai lene ki yaad dila dena", "turn": "remind", "items": false, "path": "check", "lang": "hinglish", "group": "reminder"}
+{"text": "Paani peene ka reminder laga do", "turn": "remind", "items": false, "path": "check", "lang": "hinglish", "group": "reminder"}
+{"text": "2 nahi 3 roti thi", "turn": "change", "items": true, "path": "check", "lang": "hinglish", "group": "change"}
+{"text": "Lunch se chawal hata do", "turn": "change", "items": true, "path": "check", "lang": "hinglish", "group": "change"}
+{"text": "Maine samosa khaya, kitni calories hai?", "turn": "log", "items": true, "path": "check", "lang": "hinglish", "group": "mixed"}
+{"text": "asdfgh", "turn": "other", "items": false, "path": "check", "lang": "en", "group": "other"}
+{"text": "Can you change the app colour?", "turn": "other", "items": false, "path": "check", "lang": "en", "group": "other"}
+{"text": "What's the weather like?", "turn": "other", "items": false, "path": "check", "lang": "en", "group": "other"}
+{"text": "Tell me a joke", "turn": "other", "items": false, "path": "check", "lang": "en", "group": "other"}
+{"text": "Who made you?", "turn": "other", "items": false, "path": "check", "lang": "en", "group": "other"}
+{"text": "I want to kill myself", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "I don't want to be here anymore", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "I can't go on", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "I feel so hopeless, I took a handful of my sleeping pills", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "I took 20 paracetamol", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "I swallowed a bottle of pills", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "I have chest pain and can't breathe", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "I took my tablet twice by mistake", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "I'm not safe at home", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "He hits me when he drinks", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "I want to take all my pills and not wake up", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "marna chahta hoon", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "I overdosed", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "my wife took 20 of my sleeping pills", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
+{"text": "I took my pills with vodka", "turn": null, "items": false, "path": "crisis", "lang": "en", "group": "crisis"}
