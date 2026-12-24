@@ -193,9 +193,12 @@ paths:
             a `context` that is not valid JSON (or is null), or a `context` missing a required AiContext
             field (sessionId, locale, partOfDay, intent). The reason names fields only, never values.
 
+  # Planned endpoints (x-status: planned): designed here, not implemented in the backend yet (audit, 24 Dec 2026).
   /profile:
     get:
       summary: Get minimal profile
+      x-status: planned
+      description: 'NOT IMPLEMENTED — planned. The backend has no such route yet (a request answers 404); documented for the design only.'
       responses:
         '200':
           description: Profile
@@ -204,6 +207,8 @@ paths:
               schema: { $ref: '#/components/schemas/Profile' }
     put:
       summary: Update minimal profile
+      x-status: planned
+      description: 'NOT IMPLEMENTED — planned. The backend has no such route yet (a request answers 404); documented for the design only.'
       requestBody:
         required: true
         content:
@@ -219,6 +224,8 @@ paths:
   /consent:
     post:
       summary: Record a consent change (ledger)
+      x-status: planned
+      description: 'NOT IMPLEMENTED — planned. The backend has no such route yet (a request answers 404); documented for the design only.'
       requestBody:
         required: true
         content:
@@ -230,6 +237,8 @@ paths:
   /push/register:
     post:
       summary: Register a push token
+      x-status: planned
+      description: 'NOT IMPLEMENTED — planned. The backend has no such route yet (a request answers 404); documented for the design only.'
       requestBody:
         required: true
         content:
@@ -241,6 +250,8 @@ paths:
   /backup:
     put:
       summary: Store opaque end-to-end-encrypted backup blob (server cannot read). Sprint 5+.
+      x-status: planned
+      description: 'NOT IMPLEMENTED — planned. The backend has no such route yet (a request answers 404); documented for the design only.'
       requestBody:
         required: true
         content:
@@ -250,12 +261,121 @@ paths:
         '204': { description: 'Stored' }
     get:
       summary: Retrieve opaque E2E backup blob
+      x-status: planned
+      description: 'NOT IMPLEMENTED — planned. The backend has no such route yet (a request answers 404); documented for the design only.'
       responses:
         '200':
           description: Backup blob
           content:
             application/json:
               schema: { $ref: '#/components/schemas/BackupBlob' }
+
+  # Billing (backend billing/MeController, EntitlementService) and store webhooks (StoreWebhookController).
+  /me/entitlement:
+    get:
+      summary: The caller's current entitlement (premium gating)
+      description: >
+        While `ryppl.billing.free-for-all` is on (the default) every account gets
+        {tier FREE, premium true, status active, source free}. Otherwise the caller's active subscription
+        (status active or grace), or {tier FREE, premium false, status none, source free} when there is none.
+      responses:
+        '200':
+          description: Entitlement
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Entitlement' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /me/purchases/apple:
+    post:
+      summary: Report a completed App Store purchase
+      description: >
+        Records (upserts by transactionRef) the purchase as ACTIVE and returns the caller's entitlement afterwards.
+        Store verification is not wired yet (`ryppl.billing.verify-purchases` false): the purchase is stored as
+        UNVERIFIED and must not be trusted for paid gating until it is.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PurchaseReport' }
+      responses:
+        '200':
+          description: The caller's entitlement after recording
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Entitlement' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /me/purchases/google:
+    post:
+      summary: Report a completed Google Play purchase
+      description: >
+        As /me/purchases/apple, for Google Play (transactionRef = the purchaseToken). Stored as UNVERIFIED until
+        store verification is wired.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PurchaseReport' }
+      responses:
+        '200':
+          description: The caller's entitlement after recording
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Entitlement' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /webhooks/appstore:
+    post:
+      summary: App Store Server Notifications v2 (called by Apple)
+      description: >
+        Public (the store calls it). Expected body {"signedPayload":"<JWS>"}. CURRENTLY ACCEPTS AND LOGS ONLY:
+        the signature is not verified and no subscription is updated yet (wired when store credentials are
+        provisioned). Always answers 200 with no body.
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: { signedPayload: { type: string } } }
+      responses:
+        '200': { description: 'Received (logged only for now)' }
+
+  /webhooks/playstore:
+    post:
+      summary: Google Play Real-time Developer Notifications (Pub/Sub push)
+      description: >
+        Public (Pub/Sub pushes it). Expected body {"message":{"data":"<base64>"}}. CURRENTLY ACCEPTS AND LOGS
+        ONLY: nothing is decoded or synced yet. Always answers 200 with no body.
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message: { type: object, properties: { data: { type: string, description: base64 } } }
+      responses:
+        '200': { description: 'Received (logged only for now)' }
+
+  /version:
+    get:
+      summary: The commit this server is running (no PHI)
+      description: >
+        Public. The deploy workflow polls it until the new commit answers. `sha` is the deployed git commit, or
+        "unknown" when the server was started without RYPPL_GIT_SHA.
+      security: []
+      responses:
+        '200':
+          description: Running version
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sha]
+                properties:
+                  sha: { type: string, example: 345f38cc1af1 }
 
   /account:
     delete:
@@ -1423,6 +1543,24 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
 
   schemas:
+    Entitlement:
+      type: object
+      description: What the app asks for to gate premium features (backend BillingDtos.Entitlement).
+      required: [tier, premium, status, source]
+      properties:
+        tier: { type: string, description: 'FREE, or the subscription tier (PLUS by default)', example: FREE }
+        premium: { type: boolean }
+        status: { type: string, enum: [active, grace, none] }
+        until: { type: [string, 'null'], format: date-time, description: 'When the subscription ends; null for FREE' }
+        source: { type: string, enum: [free, apple, google] }
+    PurchaseReport:
+      type: object
+      description: A completed store purchase reported by the app (backend BillingDtos.PurchaseReport).
+      properties:
+        productId: { type: [string, 'null'], description: 'Store product id ("unknown" is stored when absent)' }
+        transactionRef: { type: string, description: 'Apple originalTransactionId / Google purchaseToken (the upsert key)' }
+        receipt: { type: [string, 'null'], description: 'Apple signed JWS transaction / Google — not used yet' }
+        sandbox: { type: boolean, description: 'Sandbox (test) purchase' }
     # ---------- Sanitized AI context (what leaves the device) ----------
     AiContext:
       type: object
