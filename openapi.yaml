@@ -192,6 +192,7 @@ paths:
             Rejected before the photo is read: an empty `image`, a missing `image` or `context` part,
             a `context` that is not valid JSON (or is null), or a `context` missing a required AiContext
             field (sessionId, locale, partOfDay, intent). The reason names fields only, never values.
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
 
   /profile:
     get:
@@ -384,6 +385,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ExtractedLog' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
         '503': { $ref: '#/components/responses/AiUnavailable' }
 
   /ai/extract-goal-checkins:
@@ -397,6 +399,9 @@ paths:
         server. Nothing is saved anywhere: the app asks the person to confirm before it stores a
         self-reported day on the device, kept apart from health-app data. Empty on a Tier 1 crisis
         turn (AC-04). Separate from /ai/extract-log, whose prompt and schema are unchanged.
+        Server-side gate (PR #68 review): unless the admin app_config flag `goals.wave_checkins_enabled`
+        is true (default true since the product owner approved it on 23 Dec 2026; ADMIN-only write), the server runs no extraction and calls no model and
+        answers 200 `{"checkins":[]}`.
       parameters:
         - $ref: '#/components/parameters/RequestId'
       requestBody:
@@ -549,6 +554,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/FoodTextResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
         '503': { $ref: '#/components/responses/AiUnavailable' }
 
   /ai/home:
@@ -846,6 +852,374 @@ paths:
       security: [ { staffSession: [] } ]
       responses:
         '204': { description: 'Deleted' }
+
+  # RYP-059 · the admin config editors and the prompt editor (staff session). Requests are the backend's
+  # AdminConfigRequests / PromptAdminController.TemplateRequest records: the JSON the admin app sends, with
+  # column lengths; an explicit null boolean is refused, a missing one keeps the default; id/key on update comes
+  # from the path; unknown extra members (e.g. the row's own id, updatedAt, model labels) are ignored.
+  /admin/config/dimensions:
+    get:
+      summary: Wellness dimensions
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Dimensions (by id)
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminDimension' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      summary: Add a dimension (id required — "id is required")
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminDimensionRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminDimension' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/config/dimensions/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    put:
+      summary: Edit a dimension (the path id wins over any body id)
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminDimensionRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminDimension' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      summary: Delete a dimension
+      security: [ { staffSession: [] } ]
+      responses:
+        '200': { description: 'Deleted (no body)' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/config/cards:
+    get:
+      summary: Check-in card templates
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Cards (by id)
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminCardTemplate' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      summary: Add a card template (id required — "id is required")
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminCardTemplateRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCardTemplate' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/config/cards/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, maxLength: 255 } }
+    put:
+      summary: Edit a card template (the path id wins over any body id)
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminCardTemplateRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCardTemplate' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      summary: Delete a card template
+      security: [ { staffSession: [] } ]
+      responses:
+        '200': { description: 'Deleted (no body)' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/config/notifications:
+    get:
+      summary: Notification rules
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Rules (by key)
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminNotificationRule' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      summary: Add a notification rule (key required — "key is required")
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminNotificationRuleRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminNotificationRule' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/config/notifications/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string, maxLength: 255 } }
+    put:
+      summary: Edit a notification rule (the path key wins over any body key)
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminNotificationRuleRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminNotificationRule' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      summary: Delete a notification rule
+      security: [ { staffSession: [] } ]
+      responses:
+        '200': { description: 'Deleted (no body)' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/config/feature-flags:
+    get:
+      summary: Feature flags
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Flags (by key)
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminFeatureFlag' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      summary: Add a feature flag (key required — "key is required")
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminFeatureFlagRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminFeatureFlag' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/config/feature-flags/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string, maxLength: 255 } }
+    put:
+      summary: Edit a feature flag (the path key wins over any body key)
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminFeatureFlagRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminFeatureFlag' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      summary: Delete a feature flag
+      security: [ { staffSession: [] } ]
+      responses:
+        '200': { description: 'Deleted (no body)' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/config/settings:
+    get:
+      summary: The single settings row (model labels show the model each role actually uses)
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    put:
+      summary: Edit settings (id and the model labels are never taken from the body)
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminSettingsRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/config/app:
+    get:
+      summary: App remote config rows (ADMIN only; served to the app by GET /config)
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Rows (by key)
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminAppConfig' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Add an app config row (validated by AppConfigRules)
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminAppConfig' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAppConfig' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: The key already exists (CONFLICT)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /admin/config/app/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string, maxLength: 255 } }
+    put:
+      summary: Edit an app config row (validated by AppConfigRules; the path key wins)
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminAppConfig' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAppConfig' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Delete an app config row
+      security: [ { staffSession: [] } ]
+      responses:
+        '200': { description: 'Deleted (no body)' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/prompts:
+    get:
+      summary: AI prompt templates
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Templates (by key)
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminPromptTemplate' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      summary: Add a prompt template (key required — "key is required"; updatedAt is the server's)
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminPromptTemplateRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPromptTemplate' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/prompts/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string, maxLength: 255 } }
+    put:
+      summary: Edit a prompt template (the path key wins; updatedAt is the server's)
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminPromptTemplateRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPromptTemplate' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      summary: Delete a prompt template
+      security: [ { staffSession: [] } ]
+      responses:
+        '200': { description: 'Deleted (no body)' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/prompts/test:
+    post:
+      summary: Run a prompt against a sample message (a real, metered model call; nothing is saved)
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminPromptTestRequest' }
+      responses:
+        '200':
+          description: Model output
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPromptTestResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   /admin/score/catalog:
     get:
@@ -1335,8 +1709,13 @@ components:
         same key, within ~10 minutes) gets the stored 2xx response — byte-identical, with
         `Idempotent-Replayed: true` — and no second model call; a retry while the first is still
         running waits for it (503 AI_UNAVAILABLE if it is still running after the wait). A failed
-        first attempt is never stored, so its retry runs normally. Missing or malformed → the request
-        runs exactly as without it (never a 400).
+        first attempt is never stored, so its retry runs normally. Also never stored (PR #68 review): a
+        204, an empty body, an empty JSON result (`[]`, `{}`, or every field null / empty / 0 / false,
+        e.g. `{"checkins":[]}`) and a server fallback — their retry calls the model again. The request
+        body is part of the stored entry (SHA-256 of the JSON bytes; for multipart, of each part's name
+        and bytes, so a new boundary does not matter): the same key with a DIFFERENT body is never
+        replayed and never run — 422 `IDEMPOTENCY_KEY_REUSED`; send a new key. Missing or malformed →
+        the request runs exactly as without it (never a 400).
       schema: { type: string, pattern: '^[A-Za-z0-9-]{16,64}$' }
     # User feedback · the admin list / export filters (all optional; an unknown value simply matches nothing).
     FeedbackCategoryFilter:
@@ -1400,6 +1779,14 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
     Unauthorized:
       description: Missing/invalid JWT (AUTH_REQUIRED; the WWW-Authenticate header is set as before)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    IdempotencyKeyReused:
+      description: >
+        RYP-047 review · IDEMPOTENCY_KEY_REUSED: this Idempotency-Key was already used (same account and
+        path, within ~10 minutes) for a request with a different body. Nothing was run or replayed;
+        send a new key.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -1481,8 +1868,12 @@ components:
           description: '2026-11 · the device-kept running summary of the conversation older than recentTurns'
         capabilities:
           type: [array, 'null']
-          items: { type: string, enum: [lookup.v1, markdown.v1, photo_safety.v2, degraded.v1, errors.v1, visual.v1] }
-          description: '2026-11 · what this app build handles; "lookup.v1" = it answers the converse `lookup` event; "markdown.v1" = it renders bold, bullets and tables in Wave replies, so Wave may answer a table request with a markdown table. RYP-009 · "photo_safety.v2" (sent on /ai/food-vision) = it handles an estimate that carries BOTH the photo read and the caption''s non-Tier-1 safety result (`safety` + `safetyReply`). RYP-018 · "degraded.v1" (sent on /ai/converse) = it handles the converse `degraded` event. RYP-059 · "errors.v1" (sent on /ai/converse) = it handles the converse `error` event (a failed model call ends the stream with `error` instead of the fallback reply). VIS-02 · "visual.v1" (sent on /ai/converse) = it handles the converse `visual` event; only then does the server add visuals to Wave''s reply. Older apps omit them and get none of these.'
+          items: { type: string, enum: [lookup.v1, markdown.v1, photo_safety.v2, degraded.v1, errors.v1, visual.v1, intent.v1, lookup_fold.v1, photo_only.v1] }
+          description: '2026-11 · what this app build handles; "lookup.v1" = it answers the converse `lookup` event; "markdown.v1" = it renders bold, bullets and tables in Wave replies, so Wave may answer a table request with a markdown table. RYP-009 · "photo_safety.v2" (sent on /ai/food-vision) = it handles an estimate that carries BOTH the photo read and the caption''s non-Tier-1 safety result (`safety` + `safetyReply`). RYP-018 · "degraded.v1" (sent on /ai/converse) = it handles the converse `degraded` event. RYP-059 · "errors.v1" (sent on /ai/converse) = it handles the converse `error` event (a failed model call ends the stream with `error` instead of the fallback reply). VIS-02 · "visual.v1" (sent on /ai/converse) = it handles the converse `visual` event; only then does the server add visuals to Wave''s reply. RYP-026 / WAVE-01 (NEW-09 stage 2, 23 Dec 2026; app flag wave.intent_v1_enabled, default ON) · "intent.v1" (sent on /ai/extract-log and /ai/converse) = it reads `ExtractedLog.turn` and may send `turnIntent`; the server uses them only while its own wave.intent_v1_enabled is on. RYP-061 Level 1 (app flag wave.lookup_fold_enabled, default ON) · "lookup_fold.v1" (sent on BOTH converse calls of a lookup turn) = the server may keep one system prompt for both (the lookup section is sent on both, last). RYP-053 · SDR NEW-04 (app flag food.vision_photo_only, default ON) · "photo_only.v1" (sent on /ai/food-vision) = the caption in `userInput` is used for the server''s safety checks only and is dropped before the photo is analysed; the app then sends it to /ai/converse. Older apps omit them and get none of these.'
+        turnIntent:
+          type: [string, 'null']
+          enum: [log, ask, talk, plan, change, remind, other, null]
+          description: 'WAVE-01 · SDR NEW-09 stage 2 (23 Dec 2026) · the logging check''s label for this message (a label, never text), on /ai/converse only, only with "intent.v1" and never on a safety or distress turn. Used only while the server''s wave.intent_v1_enabled is on (default ON since 24 Dec 2026). Older apps omit it.'
         lookup:
           oneOf: [ { $ref: '#/components/schemas/LookupResult' }, { type: 'null' } ]
           description: '2026-11 · the device answer to this turn''s lookup (on the follow-up converse call only)'
@@ -1811,6 +2202,10 @@ components:
       type: object
       required: [items]
       properties:
+        turn:
+          type: string
+          enum: [log, ask, talk, plan, change, remind, other]
+          description: 'RYP-026 · SDR NEW-09 stage 2 (23 Dec 2026) · the message''s label (extract.log.v24). Present only for an app that declared "intent.v1" while the server''s wave.intent_v1_enabled is on (default ON since 24 Dec 2026); omitted otherwise, and on a crisis turn. Items always win: a label never removes or adds an item. Labelled test set: fixtures/wave-intent-v1.jsonl (mirrored in ryppl-mobile test/fixtures/wave_intent_v1.jsonl and ryppl-backend src/test/resources/wave/wave-intent-v1.jsonl).'
         items:
           type: array
           items:
@@ -2331,6 +2726,137 @@ components:
         minRyppls: { type: [integer, 'null'], format: int64, minimum: 0 }
         tagline: { type: [string, 'null'] }
       additionalProperties: false
+
+    # ---------- RYP-059 · admin config editors ----------
+    AdminDimension:
+      type: object
+      properties:
+        id: { type: integer }
+        emoji: { type: [string, 'null'] }
+        name: { type: [string, 'null'] }
+        signals: { type: [string, 'null'] }
+        active: { type: boolean }
+    AdminDimensionRequest:
+      type: object
+      description: A missing `active` keeps the default (true); an explicit null is refused.
+      properties:
+        id: { type: [integer, 'null'], description: 'Required on create; ignored on update (path id)' }
+        emoji: { type: [string, 'null'], maxLength: 255 }
+        name: { type: [string, 'null'], maxLength: 255 }
+        signals: { type: [string, 'null'], maxLength: 512 }
+        active: { type: boolean }
+    AdminCardTemplate:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: [string, 'null'] }
+        when: { type: [string, 'null'] }
+        prompt: { type: [string, 'null'] }
+        replies: { type: [string, 'null'], description: 'Pipe-delimited quick replies' }
+        enabled: { type: boolean }
+    AdminCardTemplateRequest:
+      type: object
+      description: A missing `enabled` keeps the default (true); an explicit null is refused.
+      properties:
+        id: { type: [string, 'null'], maxLength: 255, description: 'Required on create; ignored on update (path id)' }
+        kind: { type: [string, 'null'], maxLength: 255 }
+        when: { type: [string, 'null'], maxLength: 255 }
+        prompt: { type: [string, 'null'], maxLength: 400 }
+        replies: { type: [string, 'null'], maxLength: 600 }
+        enabled: { type: boolean }
+    AdminNotificationRule:
+      type: object
+      properties:
+        key: { type: string }
+        name: { type: [string, 'null'] }
+        intent: { type: [string, 'null'] }
+        enabled: { type: boolean }
+    AdminNotificationRuleRequest:
+      type: object
+      description: A missing `enabled` keeps the default (true); an explicit null is refused.
+      properties:
+        key: { type: [string, 'null'], maxLength: 255, description: 'Required on create; ignored on update (path key)' }
+        name: { type: [string, 'null'], maxLength: 255 }
+        intent: { type: [string, 'null'], maxLength: 400 }
+        enabled: { type: boolean }
+    AdminFeatureFlag:
+      type: object
+      properties:
+        key: { type: string }
+        name: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        'on': { type: boolean }
+    AdminFeatureFlagRequest:
+      type: object
+      description: A missing `on` keeps the default (false); an explicit null is refused.
+      properties:
+        key: { type: [string, 'null'], maxLength: 255, description: 'Required on create; ignored on update (path key)' }
+        name: { type: [string, 'null'], maxLength: 255 }
+        description: { type: [string, 'null'], maxLength: 400 }
+        'on': { type: boolean }
+    AdminSettings:
+      type: object
+      properties:
+        id: { type: integer, description: 'Always 1' }
+        promptVersion: { type: [string, 'null'] }
+        frequentModel: { type: [string, 'null'], description: 'Display label of the model the FREQUENT role uses' }
+        deepModel: { type: [string, 'null'], description: 'Display label of the model the DEEP role uses' }
+        modelStrategy: { type: string, enum: [BALANCED, HAIKU_ONLY, SONNET_ONLY] }
+        maxNotificationsPerDay: { type: integer }
+        maintenanceMode: { type: boolean }
+    AdminSettingsRequest:
+      type: object
+      description: >
+        Missing fields keep their defaults; explicit nulls for the number/boolean are refused. id, frequentModel
+        and deepModel may be sent (the admin app sends the whole object) but are never taken from the body.
+      properties:
+        promptVersion: { type: [string, 'null'], maxLength: 255 }
+        modelStrategy: { type: [string, 'null'], enum: [BALANCED, HAIKU_ONLY, SONNET_ONLY, null] }
+        maxNotificationsPerDay: { type: integer, minimum: 0, maximum: 10 }
+        maintenanceMode: { type: boolean }
+    AdminAppConfig:
+      type: object
+      description: One app remote-config row; the value is checked against AppConfigRules (type, range, retired keys).
+      properties:
+        key: { type: string, maxLength: 255 }
+        type: { type: string, enum: [int, string, bool, list_int, list_string] }
+        value: { type: [string, 'null'], maxLength: 2000, description: 'Raw string; a JSON array for list_* types' }
+        group: { type: [string, 'null'], maxLength: 255 }
+        description: { type: [string, 'null'], maxLength: 400 }
+        active: { type: boolean }
+    AdminPromptTemplate:
+      type: object
+      properties:
+        key: { type: string }
+        name: { type: [string, 'null'] }
+        content: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        active: { type: boolean }
+        updatedAt: { type: [string, 'null'], format: date-time }
+    AdminPromptTemplateRequest:
+      type: object
+      description: >
+        A missing `active` keeps the default (true); an explicit null is refused. updatedAt may be sent but the
+        server always sets it.
+      properties:
+        key: { type: [string, 'null'], maxLength: 255, description: 'Required on create; ignored on update (path key)' }
+        name: { type: [string, 'null'], maxLength: 255 }
+        content: { type: [string, 'null'], maxLength: 100000, description: 'PromptSeeder.CONTENT_MAX' }
+        description: { type: [string, 'null'], maxLength: 400 }
+        active: { type: boolean }
+    AdminPromptTestRequest:
+      type: object
+      properties:
+        content: { type: [string, 'null'], description: 'System prompt to try (empty when null)' }
+        userMessage: { type: [string, 'null'], description: 'Sample user message ("Hello" when blank)' }
+        tier: { type: [string, 'null'], description: 'HAIKU = frequent tier; anything else = deep tier' }
+    AdminPromptTestResponse:
+      type: object
+      required: [output, inTokens, outTokens]
+      properties:
+        output: { type: string }
+        inTokens: { type: integer }
+        outTokens: { type: integer }
 
     AdminCrisisResource:
       type: object
