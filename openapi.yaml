@@ -1785,6 +1785,502 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  # ---------- XREPO-3 · admin endpoints the console uses that were not documented ----------
+  # Documented from the backend as it is on main (backend 52c566a). Roles (SecurityConfig's admin chain):
+  # auth/login, refresh and logout need no token; staff, ai-models and diagnostics are ADMIN only; every other GET
+  # below is readable by any staff session (VIEWER or ADMIN). Errors are `Problem` (RYP-059).
+
+  /admin/auth/login:
+    post:
+      operationId: adminLogin
+      summary: 'Staff sign-in: email + password → short-lived access JWT and a rotating refresh token (no token needed)'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminLoginRequest' }
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminTokenResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: 'UNAUTHORIZED · "Invalid email or password" (unknown email, wrong password or disabled account — one answer for all)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /admin/auth/refresh:
+    post:
+      operationId: adminRefresh
+      summary: 'Swap a refresh token for a new access + refresh token pair; the old refresh token is revoked (single use; no token needed)'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminRefreshRequest' }
+      responses:
+        '200':
+          description: New tokens
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminTokenResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: 'UNAUTHORIZED · "Invalid or expired refresh token" (unknown, revoked or expired), or "Account disabled"'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /admin/auth/logout:
+    post:
+      operationId: adminLogout
+      summary: 'Revoke a refresh token (no token needed). Always 204: an unknown or already-revoked token is ignored'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminRefreshRequest' }
+      responses:
+        '204': { description: 'Done (no body)' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/auth/me:
+    get:
+      operationId: adminMe
+      summary: 'The signed-in staff account (any staff session)'
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: The account
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+        '401':
+          description: 'AUTH_REQUIRED (missing/invalid access token) or UNAUTHORIZED · "Unknown user" (the account no longer exists)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /admin/staff:
+    get:
+      operationId: listStaff
+      summary: 'Staff accounts (ADMIN only)'
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Every staff account
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminUser' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createStaff
+      summary: 'Create a staff account (ADMIN only)'
+      description: >
+        `role` ADMIN or VIEWER (case-insensitive); absent = ADMIN, any other value = VIEWER.
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminStaffCreateRequest' }
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+        '400':
+          description: 'BAD_REQUEST · "Email and a password of 8+ chars are required" (or a malformed body)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: 'CONFLICT · "A user with that email already exists" (case-insensitive)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /admin/staff/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: updateStaff
+      summary: 'Change a staff account''s role, enabled flag or password (ADMIN only); absent fields are unchanged'
+      description: >
+        Disabling the account or setting a new password revokes all of its refresh tokens. `role` is normalised as
+        on create (any value other than ADMIN = VIEWER).
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminStaffUpdateRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+        '400':
+          description: 'BAD_REQUEST · "Password must be 8+ chars" (or a malformed body)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: deleteStaff
+      summary: 'Delete a staff account and revoke its refresh tokens (ADMIN only). 204 also for an unknown id'
+      security: [ { staffSession: [] } ]
+      responses:
+        '204': { description: 'Deleted (no body)' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/ai-models:
+    get:
+      operationId: listAiModels
+      summary: 'AI models and their routing role (ADMIN only). API keys are never returned — only a masked hint'
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Models, most recently updated first
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AiModel' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createAiModel
+      summary: 'Add an AI model (ADMIN only); label, provider and modelId are required'
+      description: >
+        Assigning a primary role (FREQUENT, DEEP, ALL) to an enabled model demotes any other model holding a
+        conflicting primary role to NONE (one per tier, or a single ALL); a BACKUP_* role only displaces the same
+        backup role. Assigning or activating a BACKUP_* role needs `confirmBackup: true`, else 400
+        BACKUP_CONFIRMATION_REQUIRED. Note: an unknown `provider` or `role` value is not validated and currently
+        answers 500 INTERNAL.
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiModelRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiModel' }
+        '400':
+          description: >
+            BAD_REQUEST ("label, provider, modelId are required", a reasoningEffort / verbosity that is not a single
+            word, a price outside 0–1000), BACKUP_CONFIRMATION_REQUIRED, or a malformed body
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/ai-models/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: updateAiModel
+      summary: 'Edit an AI model (ADMIN only); absent (null) fields are unchanged, a blank apiKey keeps the stored key'
+      description: >
+        Same role rules as create. Changing the provider, model, key or base URL of an active BACKUP_* model also
+        needs `confirmBackup: true`.
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiModelRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiModel' }
+        '400':
+          description: 'BAD_REQUEST (tuning / price), BACKUP_CONFIRMATION_REQUIRED, or a malformed body'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: deleteAiModel
+      summary: 'Delete an AI model (ADMIN only). 204 also for an unknown id'
+      security: [ { staffSession: [] } ]
+      responses:
+        '204': { description: 'Deleted (no body)' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/ai-models/{id}/test:
+    post:
+      operationId: testAiModel
+      summary: 'Live connectivity check: one tiny, real (billed and metered) completion with the stored key (ADMIN only)'
+      description: >
+        A failed call is still 200 with `ok: false` and a message (no key set, or "Failed: …" with the provider's
+        error text).
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiModelTestResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/ai-usage/summary:
+    get:
+      operationId: aiUsageSummary
+      summary: 'All-time AI usage metering: calls, tokens, cost, model mix and the latest calls (any staff session; no content)'
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiUsageSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/ai-usage/models:
+    get:
+      operationId: aiUsageByModel
+      summary: 'RYP-048 · per-model successful and failed calls, error rate, tokens and estimated cost over a window (any staff session)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 365, default: 7 } }
+      responses:
+        '200':
+          description: Usage by model
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiModelUsage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/ai-usage/failures:
+    get:
+      operationId: aiUsageFailures
+      summary: 'RYP-048 · the 50 most recent failed AI calls in the window, newest first (any staff session; no subject, no content)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 365, default: 7 } }
+      responses:
+        '200':
+          description: Failures
+          content:
+            application/json:
+              schema: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AiCallFailure' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/users:
+    get:
+      operationId: listAccountsUsage
+      summary: 'Pseudonymous accounts with their AI usage, for the console''s Users screen (any staff session; no name, email or PHI)'
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: One row per subject
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminAccountUsage' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/diagnostics:
+    get:
+      operationId: adminDiagnostics
+      summary: 'RYP-018 · content-free server and app error records, by window, kind and request id (ADMIN only)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 365, default: 1 } }
+        - { name: kind, in: query, required: false, schema: { type: string, maxLength: 40 } }
+        - name: requestId
+          in: query
+          required: false
+          description: '8–64 letters, digits or dashes (else 400)'
+          schema: { type: string, minLength: 8, maxLength: 64, pattern: '^[A-Za-z0-9-]+$' }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        '200':
+          description: Records
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminDiagnostics' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/audit:
+    get:
+      operationId: adminAuditFeed
+      summary: 'Audit log feed — currently a FIXED SAMPLE, not real records (any staff session)'
+      description: >
+        The backend returns the same five illustrative rows on every call (AuditController: "Sample feed now";
+        an immutable audit_log is planned). Clients must not treat it as an audit trail.
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Sample rows
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminAuditRow' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/analytics/touchpoints:
+    get:
+      operationId: analyticsTouchpoints
+      summary: 'Which app events fire, how often and by how many distinct users (any staff session; anonymous aggregates)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 365, default: 30 } }
+      responses:
+        '200':
+          description: One row per event name
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AnalyticsTouchpoint' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/analytics/funnel:
+    get:
+      operationId: analyticsFunnel
+      summary: 'Drop-off funnel for a stepped event: users reaching each step, in the order given (any staff session)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { name: event, in: query, required: false, schema: { type: string, default: onboarding_step } }
+        - name: steps
+          in: query
+          required: false
+          description: 'Comma-separated, in order'
+          style: form
+          explode: false
+          schema:
+            type: array
+            items: { type: string }
+            default: [welcome, auth, name, about_you, goal, challenges, plan, health_notif, completed]
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 365, default: 60 } }
+      responses:
+        '200':
+          description: One row per step
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AnalyticsFunnelStep' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/analytics/by-age:
+    get:
+      operationId: analyticsByAge
+      summary: 'Distinct users and event volume per coarse age band (any staff session)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 365, default: 30 } }
+      responses:
+        '200':
+          description: One row per age band
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AnalyticsAgeBand' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/analytics/by-age/actions:
+    get:
+      operationId: analyticsByAgeActions
+      summary: 'Per event name and age band: distinct users and event count (any staff session)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 365, default: 30 } }
+      responses:
+        '200':
+          description: One row per (event, age band)
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AnalyticsAgeBandAction' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/analytics/active-users:
+    get:
+      operationId: analyticsActiveUsers
+      summary: 'Active users over the last 1, 7 and 30 days and the DAU/MAU stickiness (any staff session)'
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Counts
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsActiveUsers' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/analytics/retention:
+    get:
+      operationId: analyticsRetention
+      summary: 'Day-N retention by first-seen cohort, for N = 0…days (any staff session)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 365, default: 14 } }
+      responses:
+        '200':
+          description: The retention curve
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsRetention' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/analytics/api-health:
+    get:
+      operationId: analyticsApiHealth
+      summary: 'Per-endpoint calls, errors and latency over a window (any staff session)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 365, default: 1 } }
+      responses:
+        '200':
+          description: API health
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsApiHealth' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/analytics/api-errors:
+    get:
+      operationId: analyticsApiErrors
+      summary: 'The 50 most recent failing requests (any staff session)'
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Newest first
+          content:
+            application/json:
+              schema: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AnalyticsApiError' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
 components:
   securitySchemes:
     providerIdToken:
@@ -3422,3 +3918,331 @@ components:
             properties:
               appVersion: { type: string, description: '"none" when not reported' }
               count: { type: integer, format: int64 }
+
+    # ---------- XREPO-3 · admin auth, staff, AI models, usage, diagnostics, audit and analytics ----------
+    # Response fields are always present (the backend writes nulls as null); a nullable type marks a value that
+    # may be null.
+
+    AdminLoginRequest:
+      type: object
+      properties:
+        email: { type: string, description: 'Matched case-insensitively, trimmed' }
+        password: { type: string }
+
+    AdminRefreshRequest:
+      type: object
+      description: 'Body of /admin/auth/refresh and /admin/auth/logout'
+      properties:
+        refreshToken: { type: string }
+
+    AdminUser:
+      type: object
+      required: [id, email, role, enabled]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        role: { type: string, enum: [ADMIN, VIEWER] }
+        enabled: { type: boolean }
+
+    AdminTokenResponse:
+      type: object
+      required: [accessToken, refreshToken, expiresIn, user]
+      properties:
+        accessToken: { type: string, description: 'The staffSession bearer token (short-lived JWT)' }
+        refreshToken: { type: string, description: 'Opaque, single use: each /admin/auth/refresh revokes it and returns a new one' }
+        expiresIn: { type: integer, format: int64, description: 'Access token lifetime in seconds' }
+        user: { $ref: '#/components/schemas/AdminUser' }
+
+    AdminStaffCreateRequest:
+      type: object
+      properties:
+        email: { type: string, description: 'Required (non-blank after trimming)' }
+        password: { type: string, minLength: 8, description: 'Required, 8+ characters' }
+        role: { type: [string, 'null'], description: 'ADMIN or VIEWER (case-insensitive); absent = ADMIN, anything else = VIEWER' }
+
+    AdminStaffUpdateRequest:
+      type: object
+      description: 'Every field optional; absent / null = unchanged'
+      properties:
+        role: { type: [string, 'null'], description: 'ADMIN or VIEWER (case-insensitive); anything else = VIEWER' }
+        enabled: { type: [boolean, 'null'], description: 'false also revokes the account''s refresh tokens' }
+        password: { type: [string, 'null'], description: '8+ characters when given (blank = unchanged); revokes the account''s refresh tokens' }
+
+    AiModel:
+      type: object
+      description: 'An AI model as the console sees it. The API key is never returned.'
+      required: [id, label, provider, modelId, baseUrl, role, enabled, hasKey, keyHint, maxChatTokens, maxJsonTokens,
+                 reasoningEffort, verbosity, inputPricePerM, outputPricePerM]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        provider: { type: string, enum: [ANTHROPIC, OPENAI, GEMINI] }
+        modelId: { type: string }
+        baseUrl: { type: string, description: '"" = the provider''s default URL' }
+        role: { type: string, enum: [FREQUENT, DEEP, ALL, NONE, BACKUP_FREQUENT, BACKUP_DEEP] }
+        enabled: { type: boolean }
+        hasKey: { type: boolean }
+        keyHint: { type: string, description: 'A masked hint of the stored key; "" when none; "⚠ re-enter key" when it cannot be decrypted' }
+        maxChatTokens: { type: integer }
+        maxJsonTokens: { type: integer }
+        reasoningEffort: { type: [string, 'null'], description: 'null = automatic; "off" = never sent' }
+        verbosity: { type: [string, 'null'], description: 'null = automatic; "off" = never sent' }
+        inputPricePerM: { type: [number, 'null'], description: 'USD per 1M input tokens; null = the built-in price table' }
+        outputPricePerM: { type: [number, 'null'], description: 'USD per 1M output tokens; null = the built-in price table' }
+
+    AiModelRequest:
+      type: object
+      description: 'Create (label, provider, modelId required) or edit (every field optional; null = unchanged)'
+      properties:
+        label: { type: [string, 'null'] }
+        provider: { type: [string, 'null'], enum: [ANTHROPIC, OPENAI, GEMINI, null] }
+        modelId: { type: [string, 'null'] }
+        apiKey: { type: [string, 'null'], writeOnly: true, description: 'Stored encrypted, never returned; blank = keep the stored key' }
+        baseUrl: { type: [string, 'null'], description: 'Blank = the provider''s default URL' }
+        role: { type: [string, 'null'], enum: [FREQUENT, DEEP, ALL, NONE, BACKUP_FREQUENT, BACKUP_DEEP, null] }
+        enabled: { type: [boolean, 'null'] }
+        maxChatTokens: { type: [integer, 'null'] }
+        maxJsonTokens: { type: [integer, 'null'] }
+        reasoningEffort: { type: [string, 'null'], description: '"" = automatic, "off" = never send, else one lowercase word (letters, _ or -, max 20)' }
+        verbosity: { type: [string, 'null'], description: '"" = automatic, "off" = never send, else one lowercase word (letters, _ or -, max 20)' }
+        inputPricePerM: { type: [number, 'null'], maximum: 1000, description: 'USD per 1M tokens, 0–1000; a negative value resets to the built-in table' }
+        outputPricePerM: { type: [number, 'null'], maximum: 1000, description: 'USD per 1M tokens, 0–1000; a negative value resets to the built-in table' }
+        confirmBackup:
+          type: [boolean, 'null']
+          description: 'RYP-029 · must be true to assign or activate a BACKUP_* role, or change the provider / model / key / URL of an active one (separate authorization and a DPA are in place)'
+
+    AiModelTestResult:
+      type: object
+      required: [ok, message]
+      properties:
+        ok: { type: boolean }
+        message: { type: string }
+
+    AiUsageSummary:
+      type: object
+      description: 'All-time AI usage metering. No conversation content.'
+      required: [totalCalls, totalInputTokens, totalOutputTokens, totalCachedTokens, totalCostUsd, activeUsers,
+                 costPerActiveUserPerDay, cacheHitRate, byModel, recent, activeUserDays, costPerActiveUserPerDay7d,
+                 firstDay, lastDay, callsWithoutUsage, unpricedCalls]
+      properties:
+        totalCalls: { type: integer, format: int64 }
+        totalInputTokens: { type: integer, format: int64 }
+        totalOutputTokens: { type: integer, format: int64 }
+        totalCachedTokens: { type: integer, format: int64 }
+        totalCostUsd: { type: number }
+        activeUsers: { type: integer, format: int64 }
+        costPerActiveUserPerDay: { type: number }
+        cacheHitRate: { type: number }
+        byModel:
+          type: array
+          items:
+            type: object
+            required: [model, calls, tokens, costUsd]
+            properties:
+              model: { type: string }
+              calls: { type: integer, format: int64 }
+              tokens: { type: integer, format: int64 }
+              costUsd: { type: number }
+        recent:
+          type: array
+          description: 'The latest metered calls'
+          items:
+            type: object
+            required: [ts, subject, model, inputTokens, outputTokens, cachedTokens, costUsd]
+            properties:
+              ts: { type: string }
+              subject: { type: string, description: 'Pseudonymous subject' }
+              model: { type: string }
+              inputTokens: { type: integer }
+              outputTokens: { type: integer }
+              cachedTokens: { type: integer }
+              costUsd: { type: number }
+        activeUserDays: { type: integer, format: int64, description: 'Distinct (user, UTC day) pairs with AI use — the divisor of costPerActiveUserPerDay' }
+        costPerActiveUserPerDay7d: { type: number, description: 'The same figure over the last 7 days' }
+        firstDay: { type: [string, 'null'] }
+        lastDay: { type: [string, 'null'] }
+        callsWithoutUsage: { type: integer, format: int64, description: 'RYP-062 · calls whose provider reported no token usage (stored with zero tokens and cost)' }
+        unpricedCalls: { type: integer, format: int64, description: 'RYP-062 · calls with tokens but no confirmed price (stored at zero cost)' }
+
+    AiModelUsage:
+      type: object
+      required: [windowDays, successfulCalls, failedCalls, errorRatePct, estimatedCostUsd, unrecordedFailures, costNote, models]
+      properties:
+        windowDays: { type: integer }
+        successfulCalls: { type: integer, format: int64 }
+        failedCalls: { type: integer, format: int64 }
+        errorRatePct: { type: number }
+        estimatedCostUsd: { type: number }
+        unrecordedFailures: { type: integer, format: int64, description: 'Failures not recorded since start-up (buffer full)' }
+        costNote: { type: string }
+        models:
+          type: array
+          description: 'Most calls first'
+          items:
+            type: object
+            required: [provider, model, successfulCalls, failedCalls, errorRatePct, tokens, estimatedCostUsd, lastCall]
+            properties:
+              provider: { type: [string, 'null'] }
+              model: { type: string }
+              successfulCalls: { type: integer, format: int64 }
+              failedCalls: { type: integer, format: int64 }
+              errorRatePct: { type: number }
+              tokens: { type: integer, format: int64 }
+              estimatedCostUsd: { type: number }
+              lastCall: { type: [string, 'null'], format: date-time }
+
+    AiCallFailure:
+      type: object
+      required: [ts, task, provider, model, errorType, httpStatus, latencyMs, streamed, requestId]
+      properties:
+        ts: { type: string, format: date-time }
+        task: { type: [string, 'null'] }
+        provider: { type: [string, 'null'] }
+        model: { type: [string, 'null'] }
+        errorType: { type: string }
+        httpStatus: { type: [integer, 'null'] }
+        latencyMs: { type: integer, format: int64 }
+        streamed: { type: boolean }
+        requestId: { type: [string, 'null'] }
+
+    AdminAccountUsage:
+      type: object
+      description: 'Pseudonymous — no name, email or PHI'
+      required: [subject, calls, tokens, costUsd, firstSeen, lastSeen, models]
+      properties:
+        subject: { type: string }
+        calls: { type: integer, format: int64 }
+        tokens: { type: integer, format: int64 }
+        costUsd: { type: number }
+        firstSeen: { type: string }
+        lastSeen: { type: string }
+        models: { type: array, items: { type: string } }
+
+    AdminDiagnostics:
+      type: object
+      required: [windowDays, byKind, events, unrecorded]
+      properties:
+        windowDays: { type: integer }
+        byKind:
+          type: array
+          items:
+            type: object
+            required: [kind, events]
+            properties:
+              kind: { type: string }
+              events: { type: integer, format: int64 }
+        events:
+          type: array
+          items:
+            type: object
+            required: [ts, source, kind, requestId, route, httpStatus, errorCode, latencyMs, location]
+            properties:
+              ts: { type: string, format: date-time }
+              source: { type: string }
+              kind: { type: string }
+              requestId: { type: [string, 'null'], description: 'The id on the server log line and in the app''s error event' }
+              route: { type: [string, 'null'] }
+              httpStatus: { type: [integer, 'null'] }
+              errorCode: { type: [string, 'null'] }
+              latencyMs: { type: [integer, 'null'], format: int64 }
+              location: { type: [string, 'null'] }
+        unrecorded: { type: integer, format: int64, description: 'Records not stored since start-up (buffer full)' }
+
+    AdminAuditRow:
+      type: object
+      description: 'A row of the SAMPLE audit feed (see GET /admin/audit)'
+      required: [ts, actor, action, target]
+      properties:
+        ts: { type: string }
+        actor: { type: string }
+        action: { type: string }
+        target: { type: string }
+
+    AnalyticsTouchpoint:
+      type: object
+      required: [name, count, users]
+      properties:
+        name: { type: string }
+        count: { type: integer, format: int64 }
+        users: { type: integer, format: int64 }
+
+    AnalyticsFunnelStep:
+      type: object
+      required: [step, users, pctOfStart, dropFromPrev]
+      properties:
+        step: { type: string }
+        users: { type: integer, format: int64 }
+        pctOfStart: { type: number }
+        dropFromPrev: { type: number, description: '% lost since the previous step' }
+
+    AnalyticsAgeBand:
+      type: object
+      required: [ageBand, users, events]
+      properties:
+        ageBand: { type: string }
+        users: { type: integer, format: int64 }
+        events: { type: integer, format: int64 }
+
+    AnalyticsAgeBandAction:
+      type: object
+      required: [name, ageBand, users, count]
+      properties:
+        name: { type: string }
+        ageBand: { type: string }
+        users: { type: integer, format: int64 }
+        count: { type: integer, format: int64 }
+
+    AnalyticsActiveUsers:
+      type: object
+      required: [dau, wau, mau, stickinessPct]
+      properties:
+        dau: { type: integer, format: int64 }
+        wau: { type: integer, format: int64 }
+        mau: { type: integer, format: int64 }
+        stickinessPct: { type: number, description: 'DAU / MAU, %' }
+
+    AnalyticsRetention:
+      type: object
+      required: [curve]
+      properties:
+        curve:
+          type: array
+          items:
+            type: object
+            required: [day, retainedPct, cohortSize]
+            properties:
+              day: { type: integer }
+              retainedPct: { type: number }
+              cohortSize: { type: integer }
+
+    AnalyticsApiHealth:
+      type: object
+      required: [windowDays, totalCalls, totalErrors, errorRatePct, endpoints, droppedMetrics]
+      properties:
+        windowDays: { type: integer }
+        totalCalls: { type: integer, format: int64 }
+        totalErrors: { type: integer, format: int64 }
+        errorRatePct: { type: number }
+        endpoints:
+          type: array
+          items:
+            type: object
+            required: [path, calls, errors, errorRatePct, avgLatencyMs, maxLatencyMs]
+            properties:
+              path: { type: string }
+              calls: { type: integer, format: int64 }
+              errors: { type: integer, format: int64 }
+              errorRatePct: { type: number }
+              avgLatencyMs: { type: integer, format: int64 }
+              maxLatencyMs: { type: integer, format: int64 }
+        droppedMetrics: { type: integer, format: int64, description: 'RYP-048 · metrics not recorded since start-up' }
+
+    AnalyticsApiError:
+      type: object
+      required: [path, method, status, latencyMs, ts]
+      properties:
+        path: { type: string }
+        method: { type: string }
+        status: { type: integer }
+        latencyMs: { type: integer, format: int64 }
+        ts: { type: string, format: date-time }
