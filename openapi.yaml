@@ -1003,6 +1003,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AdminDimension' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: 'ADM-3 · CONFLICT "id already exists" — Add never overwrites an existing row; edit it with PUT'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /admin/config/dimensions/{id}:
     parameters:
@@ -1055,6 +1060,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AdminCardTemplate' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: 'ADM-3 · CONFLICT "id already exists" — Add never overwrites an existing row; edit it with PUT'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /admin/config/cards/{id}:
     parameters:
@@ -1107,6 +1117,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AdminNotificationRule' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: 'ADM-3 · CONFLICT "key already exists" — Add never overwrites an existing row; edit it with PUT'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /admin/config/notifications/{key}:
     parameters:
@@ -1159,6 +1174,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AdminFeatureFlag' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: 'ADM-3 · CONFLICT "key already exists" — Add never overwrites an existing row; edit it with PUT'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /admin/config/feature-flags/{key}:
     parameters:
@@ -1298,6 +1318,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AdminPromptTemplate' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: 'ADM-3 · CONFLICT "key already exists" — Add never overwrites an existing row; edit it with PUT'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /admin/prompts/{key}:
     parameters:
@@ -1812,6 +1837,14 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+        '429':
+          description: >
+            BE-SEC-4 · RATE_LIMITED "Too many sign-in attempts. Please wait a few minutes and try again." — after too
+            many failed sign-ins for one email (default 5) or from one client IP (default 20) within the window
+            (default 15 minutes), until the window ends. Temporary (no lockout); no Retry-After header.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /admin/auth/refresh:
     post:
@@ -1831,7 +1864,7 @@ paths:
               schema: { $ref: '#/components/schemas/AdminTokenResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401':
-          description: 'UNAUTHORIZED · "Invalid or expired refresh token" (unknown, revoked or expired), or "Account disabled"'
+          description: 'UNAUTHORIZED · "Invalid or expired refresh token" (unknown, revoked, expired or already used), or "Account disabled". BE-SEC-7 · rotation is atomic: of several simultaneous refreshes with one token, exactly one succeeds'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -2296,8 +2329,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: >
-        Admin-console staff session (issued by /v1/admin/auth/login). The admin paths in this
-        file require the ADMIN role.
+        Admin-console staff session (issued by /v1/admin/auth/login). Each admin path states the role it needs
+        (ADMIN only, or any staff session — VIEWER or ADMIN). BE-SEC-3 · every request re-checks the staff account
+        behind the token: a token is refused (401, invalid_token "The admin account has changed; sign in again") once
+        the account is disabled or deleted, its role or email changes, or its password is reset — sign in again.
+        BE-SEC-7 · a refresh token rotates exactly once (see /admin/auth/refresh).
 
   # RYP-018 · one id per Wave turn, linking the device's error report, the backend logs and the
   # provider call. Every request may carry it (the backend's filter reads it on every request). The
