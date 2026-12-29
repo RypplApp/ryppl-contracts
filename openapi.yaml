@@ -1348,7 +1348,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409':
-          description: 'RYP-041 · the prompt changed (or was deleted) since baseVersion — 0 for a prompt with no version yet; reload it before saving (nothing was saved)'
+          description: 'RYP-041 · the prompt changed (or was deleted) since baseVersion — 0 for a prompt with no version yet, also refused when that prompt was deleted since; reload it before saving (nothing was saved)'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -1391,7 +1391,7 @@ paths:
             schema:
               type: object
               properties:
-                baseVersion: { type: [integer, 'null'], minimum: 0, description: 'The live version you saw (0 = it had none); 409 if it has moved on' }
+                baseVersion: { type: [integer, 'null'], minimum: 0, description: 'The live version you saw (0 = it had none); for a deleted prompt, its newest version; 409 if it has moved on. Absent = not checked' }
               additionalProperties: false
       responses:
         '200':
@@ -2232,10 +2232,11 @@ paths:
       description: >
         RYP-005. Every successful change made in the console (POST, PUT, PATCH, DELETE under /admin, except
         sign-in, refresh and sign-out) and every successful view of a page with personal data (AI chat capture,
-        accounts, subscriptions, feedback) is recorded: the admin's email, the method and route, the route's ids,
+        accounts, subscriptions, feedback and its CSV export) is recorded: the admin's email, the method and route, the route's ids,
         the response status and the time; for a create (no id in the route) the key, code or id of the item it
         returned; for a view filtered to one person, that person's pseudonymous id. Request bodies are never stored,
-        so no password, key, token, health data or chat text appears here. Refused or failed requests are not recorded.
+        so no password, key, token, health data or chat text appears here. When an account is deleted its id is
+        replaced in these records. Refused or failed requests are not recorded.
       security: [ { staffSession: [] } ]
       parameters:
         - { name: before, in: query, required: false, schema: { type: string, format: date-time }, description: 'The previous page''s nextBefore: only records after that one (older, or as old with a smaller id when beforeId is sent)' }
