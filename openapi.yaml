@@ -1328,7 +1328,11 @@ paths:
     parameters:
       - { name: key, in: path, required: true, schema: { type: string, maxLength: 255 } }
     put:
-      summary: Edit a prompt template (the path key wins; updatedAt is the server's)
+      summary: Edit a prompt template (the path key wins; updatedAt is the server's). ADMIN only.
+      description: >
+        RYP-041. The edit is saved as a new version (the text that was live before history began is kept first as a
+        baseline). Send baseVersion = the version you loaded: if the prompt has moved on since, the save is refused
+        with 409 and nothing is overwritten. Empty content is refused (400).
       security: [ { staffSession: [] } ]
       requestBody:
         required: true
@@ -1342,12 +1346,58 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AdminPromptTemplate' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 'The prompt changed since baseVersion; reload it before saving (nothing was saved)' }
     delete:
-      summary: Delete a prompt template
+      summary: Delete a prompt template (its text is kept as a version and can be restored). ADMIN only.
       security: [ { staffSession: [] } ]
       responses:
         '200': { description: 'Deleted (no body)' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/prompts/{key}/versions:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string, maxLength: 255 } }
+    get:
+      operationId: adminPromptVersions
+      summary: Every saved version of a prompt, newest first (RYP-041; any staff session)
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Versions, newest first (empty until the prompt's first change since history began)
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminPromptVersion' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/prompts/{key}/versions/{version}/restore:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string, maxLength: 255 } }
+      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    post:
+      operationId: adminRestorePromptVersion
+      summary: Make an old version the live prompt, saved as a NEW version (RYP-041; ADMIN only)
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                baseVersion: { type: [integer, 'null'], description: 'The live version you saw; 409 if it has moved on' }
+              additionalProperties: false
+      responses:
+        '200':
+          description: The restored, live prompt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPromptTemplate' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The prompt changed since baseVersion (nothing was restored)' }
 
   /admin/prompts/test:
     post:
@@ -3520,6 +3570,23 @@ components:
         description: { type: [string, 'null'] }
         active: { type: boolean }
         updatedAt: { type: [string, 'null'], format: date-time }
+        version: { type: [integer, 'null'], description: 'RYP-041: the live version number (null before the first change since history began)' }
+    AdminPromptVersion:
+      type: object
+      description: 'RYP-041 · one saved version of a prompt template'
+      required: [version, change, createdBy, createdAt, current, active]
+      properties:
+        version: { type: integer, minimum: 1 }
+        change: { type: string, enum: [baseline, create, update, restore, delete], description: 'baseline = the text live before history began; delete = the text when deleted' }
+        restoredFrom: { type: [integer, 'null'], description: 'For a restore: the version brought back' }
+        createdBy: { type: string, description: 'The admin email, or "before history" for a baseline' }
+        createdAt: { type: string, format: date-time }
+        current: { type: boolean, description: 'This is the live text' }
+        name: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        active: { type: boolean }
+        content: { type: [string, 'null'] }
+      additionalProperties: false
     AdminPromptTemplateRequest:
       type: object
       description: >
@@ -3531,6 +3598,7 @@ components:
         content: { type: [string, 'null'], maxLength: 100000, description: 'PromptSeeder.CONTENT_MAX' }
         description: { type: [string, 'null'], maxLength: 400 }
         active: { type: boolean }
+        baseVersion: { type: [integer, 'null'], description: 'RYP-041 (edit only): the version you loaded; 409 if the prompt has moved on. Absent = not checked.' }
     AdminPromptTestRequest:
       type: object
       properties:
