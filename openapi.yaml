@@ -1304,7 +1304,7 @@ paths:
               schema: { type: array, items: { $ref: '#/components/schemas/AdminPromptTemplate' } }
         '401': { $ref: '#/components/responses/Unauthorized' }
     post:
-      summary: Add a prompt template (key required — "key is required"; updatedAt is the server's)
+      summary: Add a prompt template (key and non-empty content required; updatedAt is the server's). RYP-041 version 1.
       security: [ { staffSession: [] } ]
       requestBody:
         required: true
@@ -1328,7 +1328,11 @@ paths:
     parameters:
       - { name: key, in: path, required: true, schema: { type: string, maxLength: 255 } }
     put:
-      summary: Edit a prompt template (the path key wins; updatedAt is the server's)
+      summary: Edit a prompt template (the path key wins; updatedAt is the server's). ADMIN only.
+      description: >
+        RYP-041. The edit is saved as a new version (the text that was live before history began is kept first as a
+        baseline). Send baseVersion = the version you loaded: if the prompt has moved on since, the save is refused
+        with 409 and nothing is overwritten. Empty content is refused (400).
       security: [ { staffSession: [] } ]
       requestBody:
         required: true
@@ -1342,12 +1346,68 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AdminPromptTemplate' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: 'RYP-041 · the prompt changed (or was deleted) since baseVersion — 0 for a prompt with no version yet, also refused when that prompt was deleted since; reload it before saving (nothing was saved)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
     delete:
-      summary: Delete a prompt template
+      summary: Delete a prompt template (its text is kept as a version and can be restored). ADMIN only.
       security: [ { staffSession: [] } ]
       responses:
         '200': { description: 'Deleted (no body)' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/prompts/{key}/versions:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string, maxLength: 255 } }
+    get:
+      operationId: adminPromptVersions
+      summary: Every saved version of a prompt, newest first (RYP-041; any staff session)
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Versions, newest first (empty until the prompt's first change since history began)
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminPromptVersion' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/prompts/{key}/versions/{version}/restore:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string, maxLength: 255 } }
+      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    post:
+      operationId: adminRestorePromptVersion
+      summary: Make an old version the live prompt, saved as a NEW version (RYP-041; ADMIN only)
+      security: [ { staffSession: [] } ]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                baseVersion: { type: [integer, 'null'], minimum: 0, description: 'The live version you saw (0 = it had none); for a deleted prompt, its newest version; 409 if it has moved on. Absent = not checked' }
+              additionalProperties: false
+      responses:
+        '200':
+          description: The restored, live prompt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPromptTemplate' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: 'The prompt changed (or was deleted) since baseVersion (nothing was restored)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /admin/prompts/test:
     post:
@@ -2168,18 +2228,29 @@ paths:
   /admin/audit:
     get:
       operationId: adminAuditFeed
-      summary: 'Audit log feed — currently a FIXED SAMPLE, not real records (any staff session)'
+      summary: 'Audit log · what staff did, newest first, a page at a time (ADMIN only; VIEWER 403)'
       description: >
-        The backend returns the same five illustrative rows on every call (AuditController: "Sample feed now";
-        an immutable audit_log is planned). Clients must not treat it as an audit trail.
+        RYP-005. Every successful change made in the console (POST, PUT, PATCH, DELETE under /admin, except
+        sign-in, refresh and sign-out) and every successful view of a page with personal data (AI chat capture,
+        accounts, subscriptions, feedback and its CSV export) is recorded: the admin's email, the method and route, the route's ids,
+        the response status and the time; for a create (no id in the route) the key, code or id of the item it
+        returned; for a view filtered to one person, that person's pseudonymous id. Request bodies are never stored,
+        so no password, key, token, health data or chat text appears here. When an account is deleted its id is
+        replaced in these records. Refused or failed requests are not recorded.
       security: [ { staffSession: [] } ]
+      parameters:
+        - { name: before, in: query, required: false, schema: { type: string, format: date-time }, description: 'The previous page''s nextBefore: only records after that one (older, or as old with a smaller id when beforeId is sent)' }
+        - { name: beforeId, in: query, required: false, schema: { type: string, format: uuid }, description: 'The previous page''s nextBeforeId; with before it makes a (time, id) cursor, so records that share a time are never skipped' }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, default: 50 }, description: 'Records per page; values above 200 are treated as 200' }
       responses:
         '200':
-          description: Sample rows
+          description: One page of audit records, newest first
           content:
             application/json:
-              schema: { type: array, items: { $ref: '#/components/schemas/AdminAuditRow' } }
+              schema: { $ref: '#/components/schemas/AdminAuditPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /admin/analytics/touchpoints:
     get:
@@ -3512,6 +3583,23 @@ components:
         description: { type: [string, 'null'] }
         active: { type: boolean }
         updatedAt: { type: [string, 'null'], format: date-time }
+        version: { type: [integer, 'null'], description: 'RYP-041: the live version number (null before the first change since history began)' }
+    AdminPromptVersion:
+      type: object
+      description: 'RYP-041 · one saved version of a prompt template'
+      required: [version, change, createdBy, createdAt, current, active]
+      properties:
+        version: { type: integer, minimum: 1 }
+        change: { type: string, enum: [baseline, create, update, restore, delete], description: 'baseline = the text live before history began; delete = the text when deleted' }
+        restoredFrom: { type: [integer, 'null'], description: 'For a restore: the version brought back' }
+        createdBy: { type: string, description: 'The admin email, or "before history" for a baseline' }
+        createdAt: { type: string, format: date-time }
+        current: { type: boolean, description: 'This is the live text' }
+        name: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        active: { type: boolean }
+        content: { type: [string, 'null'] }
+      additionalProperties: false
     AdminPromptTemplateRequest:
       type: object
       description: >
@@ -3523,6 +3611,7 @@ components:
         content: { type: [string, 'null'], maxLength: 100000, description: 'PromptSeeder.CONTENT_MAX' }
         description: { type: [string, 'null'], maxLength: 400 }
         active: { type: boolean }
+        baseVersion: { type: [integer, 'null'], minimum: 0, description: 'RYP-041 (edit only): the version you loaded, 0 for a prompt with no version yet; 409 if the prompt has moved on or was deleted. Absent = not checked (older admin builds).' }
     AdminPromptTestRequest:
       type: object
       properties:
@@ -4186,13 +4275,25 @@ components:
 
     AdminAuditRow:
       type: object
-      description: 'A row of the SAMPLE audit feed (see GET /admin/audit)'
-      required: [ts, actor, action, target]
+      description: 'RYP-005 · one real audit record (see GET /admin/audit). Never holds a request body.'
+      required: [id, at, actor, action, status]
       properties:
-        ts: { type: string }
-        actor: { type: string }
-        action: { type: string }
-        target: { type: string }
+        id: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+        actor: { type: string, maxLength: 255, description: 'The admin''s email (from the session)' }
+        action: { type: string, maxLength: 200, description: 'Method and route, e.g. "PUT /v1/admin/safety/resources/{id}"' }
+        target: { type: [string, 'null'], maxLength: 255, description: 'The route''s ids as name=value, e.g. "id=3f…"; null when none' }
+        status: { type: integer, description: 'The response status (always below 400)' }
+      additionalProperties: false
+
+    AdminAuditPage:
+      type: object
+      required: [items, nextBefore, nextBeforeId]
+      properties:
+        items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/AdminAuditRow' } }
+        nextBefore: { type: [string, 'null'], format: date-time, description: 'Send as before for the next (older) page; null on the last page' }
+        nextBeforeId: { type: [string, 'null'], format: uuid, description: 'Send as beforeId with before; null on the last page' }
+      additionalProperties: false
 
     AnalyticsTouchpoint:
       type: object
