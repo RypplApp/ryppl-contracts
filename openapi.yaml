@@ -2168,18 +2168,26 @@ paths:
   /admin/audit:
     get:
       operationId: adminAuditFeed
-      summary: 'Audit log feed — currently a FIXED SAMPLE, not real records (any staff session)'
+      summary: 'Audit log · what staff did, newest first, a page at a time (ADMIN only; VIEWER 403)'
       description: >
-        The backend returns the same five illustrative rows on every call (AuditController: "Sample feed now";
-        an immutable audit_log is planned). Clients must not treat it as an audit trail.
+        RYP-005. Every successful change made in the console (POST, PUT, PATCH, DELETE under /admin, except
+        sign-in, refresh and sign-out) and every successful view of a page with personal data (AI chat capture,
+        accounts, subscriptions, feedback) is recorded: the admin's email, the method and route, the route's ids,
+        the response status and the time. Request bodies and queries are never stored, so no password, key, token,
+        health data or chat text appears here. Refused or failed requests are not recorded.
       security: [ { staffSession: [] } ]
+      parameters:
+        - { name: before, in: query, required: false, schema: { type: string, format: date-time }, description: 'Only records older than this (the previous page''s nextBefore)' }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, default: 50 }, description: 'Records per page; values above 200 are treated as 200' }
       responses:
         '200':
-          description: Sample rows
+          description: One page of audit records, newest first
           content:
             application/json:
-              schema: { type: array, items: { $ref: '#/components/schemas/AdminAuditRow' } }
+              schema: { $ref: '#/components/schemas/AdminAuditPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /admin/analytics/touchpoints:
     get:
@@ -4186,13 +4194,24 @@ components:
 
     AdminAuditRow:
       type: object
-      description: 'A row of the SAMPLE audit feed (see GET /admin/audit)'
-      required: [ts, actor, action, target]
+      description: 'RYP-005 · one real audit record (see GET /admin/audit). Never holds a request body.'
+      required: [id, at, actor, action, status]
       properties:
-        ts: { type: string }
-        actor: { type: string }
-        action: { type: string }
-        target: { type: string }
+        id: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+        actor: { type: string, maxLength: 255, description: 'The admin''s email (from the session)' }
+        action: { type: string, maxLength: 200, description: 'Method and route, e.g. "PUT /v1/admin/safety/resources/{id}"' }
+        target: { type: [string, 'null'], maxLength: 255, description: 'The route''s ids as name=value, e.g. "id=3f…"; null when none' }
+        status: { type: integer, description: 'The response status (always below 400)' }
+      additionalProperties: false
+
+    AdminAuditPage:
+      type: object
+      required: [items, nextBefore]
+      properties:
+        items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/AdminAuditRow' } }
+        nextBefore: { type: [string, 'null'], format: date-time, description: 'Send as before for the next (older) page; null on the last page' }
+      additionalProperties: false
 
     AnalyticsTouchpoint:
       type: object
