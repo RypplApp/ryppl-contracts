@@ -4220,7 +4220,8 @@ components:
             type: object
             required: [ts, subject, model, inputTokens, outputTokens, cachedTokens, costUsd]
             properties:
-              ts: { type: string }
+              ts: { type: string, description: '"HH:mm" in UTC (QA-20: it was the server''s own zone)' }
+              at: { type: [string, 'null'], format: date-time, description: 'QA-20 · the exact instant (UTC) the console shows' }
               subject: { type: string, description: 'Pseudonymous subject' }
               model: { type: string }
               inputTokens: { type: integer }
@@ -4284,9 +4285,11 @@ components:
         calls: { type: integer, format: int64 }
         tokens: { type: integer, format: int64 }
         costUsd: { type: number }
-        firstSeen: { type: string }
-        lastSeen: { type: string }
+        firstSeen: { type: string, description: '"d MMM HH:mm" in UTC (QA-20: it was the server''s own zone)' }
+        lastSeen: { type: string, description: '"d MMM HH:mm" in UTC' }
         models: { type: array, items: { type: string } }
+        firstSeenAt: { type: [string, 'null'], format: date-time, description: 'QA-20 · the exact first-seen instant (UTC)' }
+        lastSeenAt: { type: [string, 'null'], format: date-time, description: 'QA-20 · the exact last-seen instant (UTC)' }
 
     AdminDiagnostics:
       type: object
