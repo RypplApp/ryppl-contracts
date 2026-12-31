@@ -430,7 +430,8 @@ paths:
     get:
       summary: Score History log, newest first
       parameters:
-        - { name: before, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: before, in: query, required: false, schema: { type: string, format: date-time }, description: 'The previous page''s nextBefore' }
+        - { name: beforeId, in: query, required: false, schema: { type: string, format: uuid }, description: 'BLG-3 · the previous page''s nextBeforeId; with before it is a (time, id) cursor so events sharing a time are never skipped. Omitted by older apps (time-only paging).' }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
         '200':
@@ -1284,7 +1285,7 @@ paths:
     parameters:
       - { name: key, in: path, required: true, schema: { type: string, maxLength: 255 } }
     put:
-      summary: Edit an app config row (validated by AppConfigRules; the path key wins)
+      summary: 'Edit an app config row (validated by AppConfigRules; the path key wins). BLG-7 · ordered settings (onboarding min ≤ max chat turns; breakfast start < breakfast end < lunch end < snack end; afternoon < evening start) are checked against the partner''s served value: out of order is 400'
       security: [ { staffSession: [] } ]
       requestBody:
         required: true
@@ -1950,7 +1951,7 @@ paths:
               schema: { $ref: '#/components/schemas/AdminTokenResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401':
-          description: 'UNAUTHORIZED · "Invalid or expired refresh token" (unknown, revoked, expired or already used), or "Account disabled". BE-SEC-7 · rotation is atomic: of several simultaneous refreshes with one token, exactly one succeeds'
+          description: 'UNAUTHORIZED · "Invalid or expired refresh token" (unknown, revoked, expired or already used), or "Account disabled". BE-SEC-7 · rotation is atomic: of several simultaneous refreshes with one token, exactly one succeeds. SEC-2 · presenting an already-used token again more than 60 s after the account''s latest rotation is treated as a replay: every refresh token of that account is revoked'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -2079,6 +2080,73 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+
+  /admin/ai-capture:
+    get:
+      operationId: adminAiCapture
+      summary: 'INT-4 · dev-only captured LLM requests/responses, newest first (ADMIN only; disabled unless AI_CAPTURE_ENABLED)'
+      security: [ { staffSession: [] } ]
+      parameters:
+        - { name: subject, in: query, required: false, schema: { type: string, maxLength: 64 }, description: 'pseudonymous subject (prefix match)' }
+        - { name: intent, in: query, required: false, schema: { type: string } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: 'Capture status and entries: enabled, store, retentionHours, total, offset, limit, entries[]'
+          content:
+            application/json:
+              schema: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/companions/personas:
+    get:
+      operationId: adminCompanionPersonas
+      summary: 'INT-4 · the persona keys a companion may use (defined Layer-2 blocks)'
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Persona keys
+          content:
+            application/json:
+              schema: { type: array, items: { type: string } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/accounts:
+    get:
+      operationId: adminAccounts
+      summary: 'INT-4 · pseudonymous accounts with first/last seen and request counts (any staff session; no name, email or PHI)'
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: One row per account
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    subject: { type: string }
+                    provider: { type: [string, 'null'] }
+                    firstSeen: { type: [string, 'null'], format: date-time }
+                    lastSeen: { type: [string, 'null'], format: date-time }
+                    requests: { type: integer, format: int64 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/subscriptions:
+    get:
+      operationId: adminSubscriptions
+      summary: 'INT-4 · recorded store subscriptions (any staff session; pseudonymous)'
+      security: [ { staffSession: [] } ]
+      responses:
+        '200':
+          description: Subscriptions
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   /admin/ai-models:
     get:
@@ -2620,7 +2688,9 @@ components:
         intent:
           type: string
           enum: [converse, onboarding, insight, checkin_card, food_vision, milestones, home,
-                 highlights_daily, highlights_weekly, nudge_morning, nudge_evening]
+                 highlights_daily, highlights_weekly, nudge_morning, nudge_evening,
+                 extract_memory, opener, summarize]
+          description: 'INT-3 · extract_memory, opener and summarize are sent by the app on those routes'
         challenges:
           type: [array, 'null']
           description: UC-19 physical limitations to honour, in the user's words (e.g. "knee pain")
@@ -2644,7 +2714,7 @@ components:
           description: 'Which Profile details the phone already holds — names only, never the values — so Wave never asks for them again (2026-10-10 item 3). The latest weight value travels separately, in signals (R7).'
         conversationSummary:
           type: [string, 'null']
-          maxLength: 900
+          maxLength: 4000
           description: '2026-11 · the device-kept running summary of the conversation older than recentTurns'
         capabilities:
           type: [array, 'null']
@@ -2686,6 +2756,7 @@ components:
         pendingFood: { type: [string, 'null'], description: 'a meal awaiting the user''s confirmation' }
         pendingFoodQueued: { type: [boolean, 'null'] }
         failed: { type: [boolean, 'null'] }
+        notSaved: { type: [array, 'null'], items: { type: string }, description: 'INT-3 · what this turn tried to save but could not (the reply must not claim it was saved)' }
         profile:
           type: [object, 'null']
           description: 'Profile fields saved on the device this turn (B182-070), e.g. a height told to Wave — by NAME only, never the value (BUG-35). The server keeps only allow-listed names and drops every other key.'
@@ -2739,7 +2810,7 @@ components:
       type: object
       properties:
         id: { type: [string, 'null'], description: 'opaque on-device goal id' }
-        status: { type: [string, 'null'], enum: [active, paused, done, null] }
+        status: { type: [string, 'null'], enum: [active, paused, completed, null], description: 'INT-3 · "completed" is what the app sends and the backend reads (was documented as "done")' }
         title: { type: string }
         progressPct: { type: integer, minimum: 0, maximum: 100 }
         milestone:
@@ -2883,7 +2954,7 @@ components:
       type: object
       required: [summary]
       properties:
-        summary: { type: string, maxLength: 900 }
+        summary: { type: string, maxLength: 4000 }
 
     Opener:
       type: object
@@ -2901,6 +2972,7 @@ components:
           properties:
             cardId: { type: string }
             value: { type: string }
+        imageDescription: { type: [string, 'null'], description: 'INT-3 · the on-device description of an attached photo' }
       additionalProperties: false
 
     # ---------- AI outputs (structured, validated, companion-voice) ----------
@@ -2953,6 +3025,16 @@ components:
         target: { type: string }
         window: { type: string, example: "this month" }
         rationale: { type: string }
+        measure:
+          type: [object, 'null']
+          description: 'INT-3 · optional machine-checkable target so the app can auto-advance the milestone; null when no clean signal'
+          properties:
+            source: { type: [string, 'null'], enum: [health, food, workout, checkin, null] }
+            metric: { type: [string, 'null'] }
+            perDay: { type: [number, 'null'] }
+            needed: { type: [integer, 'null'] }
+            windowDays: { type: [integer, 'null'] }
+            unit: { type: [string, 'null'] }
       additionalProperties: false
 
     ExtractedReminders:
@@ -3294,6 +3376,7 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/ScoreEvent' } }
         nextBefore: { type: [string, 'null'], format: date-time }
+        nextBeforeId: { type: [string, 'null'], format: uuid, description: 'BLG-3 · send as beforeId with before; null on the last page' }
       additionalProperties: false
 
     ScoreCatalogItem:
@@ -3681,7 +3764,7 @@ components:
     AdminCrisisResourceRequest:
       type: object
       properties:
-        region: { type: [string, 'null'] }
+        region: { type: [string, 'null'], pattern: '^([A-Za-z]{2}|\*)$', description: 'BLG-2 · a two-letter country code (any case, stored upper-case) or "*" for worldwide; required on create, anything else is 400 (it was silently made worldwide)' }
         label: { type: [string, 'null'], maxLength: 80 }
         detail: { type: [string, 'null'], maxLength: 200 }
         action:
@@ -4164,15 +4247,15 @@ components:
       type: object
       description: 'Create (label, provider, modelId required) or edit (every field optional; null = unchanged)'
       properties:
-        label: { type: [string, 'null'] }
+        label: { type: [string, 'null'], maxLength: 255 }
         provider: { type: [string, 'null'], enum: [ANTHROPIC, OPENAI, GEMINI, null] }
-        modelId: { type: [string, 'null'] }
-        apiKey: { type: [string, 'null'], writeOnly: true, description: 'Stored encrypted, never returned; blank = keep the stored key' }
-        baseUrl: { type: [string, 'null'], description: 'Blank = the provider''s default URL' }
+        modelId: { type: [string, 'null'], maxLength: 255 }
+        apiKey: { type: [string, 'null'], writeOnly: true, description: 'Stored encrypted, never returned; blank = keep the stored key — EXCEPT (SEC-1) when provider or baseUrl changes in the same request: then the stored key is cleared (hasKey false) unless a new key is sent, so a key never follows a new endpoint' }
+        baseUrl: { type: [string, 'null'], maxLength: 255, description: 'Blank = the provider''s default URL. Changing it without a new apiKey clears the stored key (SEC-1).' }
         role: { type: [string, 'null'], enum: [FREQUENT, DEEP, ALL, NONE, BACKUP_FREQUENT, BACKUP_DEEP, null] }
         enabled: { type: [boolean, 'null'] }
-        maxChatTokens: { type: [integer, 'null'] }
-        maxJsonTokens: { type: [integer, 'null'] }
+        maxChatTokens: { type: [integer, 'null'], minimum: 1, maximum: 200000, description: 'BLG-1 · 400 outside 1–200,000' }
+        maxJsonTokens: { type: [integer, 'null'], minimum: 1, maximum: 200000, description: 'BLG-1 · 400 outside 1–200,000' }
         reasoningEffort: { type: [string, 'null'], description: '"" = automatic, "off" = never send, else one lowercase word (letters, _ or -, max 20)' }
         verbosity: { type: [string, 'null'], description: '"" = automatic, "off" = never send, else one lowercase word (letters, _ or -, max 20)' }
         inputPricePerM: { type: [number, 'null'], maximum: 1000, description: 'USD per 1M tokens, 0–1000; a negative value resets to the built-in table' }
