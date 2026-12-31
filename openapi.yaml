@@ -776,6 +776,9 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
     put:
       summary: Save the companion choice (a retired key from an older app is mapped, not rejected)
+      description: >
+        QA-15: only an active companion key or a retired one with its documented mapping (aria/nia → maya,
+        kai/elias → jordan) is accepted; any other key is 400 "unknown companion" and nothing is saved.
       requestBody:
         required: true
         content:
@@ -949,6 +952,12 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminCompanion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: 'QA-12 · CONFLICT · another companion already has this key'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /admin/companions/{id}:
     parameters:
@@ -967,6 +976,12 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminCompanion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: 'QA-12 · CONFLICT · another companion already has this key'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
     delete:
       summary: Delete a companion
       security: [ { staffSession: [] } ]
@@ -1425,6 +1440,16 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AdminPromptTestResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '502':
+          description: 'QA-11 · AI_UNAVAILABLE · the provider refused the call (the detail names its HTTP status) or could not be reached'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: 'QA-11 · UNAVAILABLE · AI calls are turned off on this server (ryppl.ai.anthropic.enabled=false); nothing was sent'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /admin/score/catalog:
     get:
@@ -1542,6 +1567,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminCrisisResource' }
+        '400': { $ref: '#/components/responses/BadRequest' }
     delete:
       summary: Delete a crisis resource
       security: [ { staffSession: [] } ]
@@ -1977,7 +2003,9 @@ paths:
       operationId: createStaff
       summary: 'Create a staff account (ADMIN only)'
       description: >
-        `role` ADMIN or VIEWER (case-insensitive); absent = ADMIN, any other value = VIEWER.
+        QA-17: `role` is required and must be ADMIN or VIEWER (case-insensitive) — there is no default role. The email
+        must look like an address (one @, a dotted domain, no spaces) and be at most 254 characters; the password 8
+        characters to 72 bytes (BCrypt's limit).
       security: [ { staffSession: [] } ]
       requestBody:
         required: true
@@ -1991,7 +2019,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AdminUser' }
         '400':
-          description: 'BAD_REQUEST · "Email and a password of 8+ chars are required" (or a malformed body)'
+          description: 'BAD_REQUEST · "Email and a password of 8+ chars are required", "role is required (ADMIN or VIEWER)", an invalid email, or a password over 72 bytes (or a malformed body)'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -2010,8 +2038,9 @@ paths:
       operationId: updateStaff
       summary: 'Change a staff account''s role, enabled flag or password (ADMIN only); absent fields are unchanged'
       description: >
-        Disabling the account or setting a new password revokes all of its refresh tokens. `role` is normalised as
-        on create (any value other than ADMIN = VIEWER).
+        Disabling the account or setting a new password revokes all of its refresh tokens. `role` must be ADMIN or
+        VIEWER (case-insensitive) when given. QA-03: you can't disable, demote or delete your own account, and the
+        last enabled ADMIN can't be disabled, demoted or deleted (409).
       security: [ { staffSession: [] } ]
       requestBody:
         required: true
@@ -2025,13 +2054,18 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AdminUser' }
         '400':
-          description: 'BAD_REQUEST · "Password must be 8+ chars" (or a malformed body)'
+          description: 'BAD_REQUEST · "Password must be 8+ chars", a password over 72 bytes, or "role must be ADMIN or VIEWER" (or a malformed body)'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: 'QA-03 · CONFLICT · "You can''t disable, demote or delete your own account." or "At least one enabled ADMIN must remain."'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
     delete:
       operationId: deleteStaff
       summary: 'Delete a staff account and revoke its refresh tokens (ADMIN only). 204 also for an unknown id'
@@ -2040,6 +2074,11 @@ paths:
         '204': { description: 'Deleted (no body)' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: 'QA-03 · CONFLICT · your own account, or the last enabled ADMIN'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /admin/ai-models:
     get:
@@ -2078,7 +2117,7 @@ paths:
         '400':
           description: >
             BAD_REQUEST ("label, provider, modelId are required", a reasoningEffort / verbosity that is not a single
-            word, a price outside 0–1000), BACKUP_CONFIRMATION_REQUIRED, or a malformed body
+            word, a price outside 0–1000, QA-12: a provider or role that is not one of the listed values), BACKUP_CONFIRMATION_REQUIRED, or a malformed body
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -3393,7 +3432,7 @@ components:
       properties:
         label: { type: string }
         detail: { type: string }
-        action: { type: [string, 'null'], description: 'tel:, sms: or https: target' }
+        action: { type: [string, 'null'], description: 'tel:<number>, sms:<number> or an https:// link; a stored value that is not one of these is served as null (QA-07)' }
       additionalProperties: false
 
     SafetyFlagRequest:
@@ -3643,9 +3682,14 @@ components:
       type: object
       properties:
         region: { type: [string, 'null'] }
-        label: { type: [string, 'null'] }
-        detail: { type: [string, 'null'] }
-        action: { type: [string, 'null'] }
+        label: { type: [string, 'null'], maxLength: 80 }
+        detail: { type: [string, 'null'], maxLength: 200 }
+        action:
+          type: [string, 'null']
+          maxLength: 200
+          description: >
+            QA-07: tel: or sms: followed by a phone-like value (optional leading +, digits, spaces - * #; at least 3
+            digits), or an https:// URL with a host. Trimmed. Blank = no action. Anything else is 400.
         sortOrder: { type: [integer, 'null'] }
         active: { type: [boolean, 'null'] }
       additionalProperties: false
@@ -4080,18 +4124,19 @@ components:
 
     AdminStaffCreateRequest:
       type: object
+      required: [email, password, role]
       properties:
-        email: { type: string, description: 'Required (non-blank after trimming)' }
-        password: { type: string, minLength: 8, description: 'Required, 8+ characters' }
-        role: { type: [string, 'null'], description: 'ADMIN or VIEWER (case-insensitive); absent = ADMIN, anything else = VIEWER' }
+        email: { type: string, maxLength: 254, description: 'Required; an email address (trimmed)' }
+        password: { type: string, minLength: 8, description: 'Required, 8 characters to 72 bytes' }
+        role: { type: string, description: 'Required: ADMIN or VIEWER (case-insensitive). QA-17: no default.' }
 
     AdminStaffUpdateRequest:
       type: object
       description: 'Every field optional; absent / null = unchanged'
       properties:
-        role: { type: [string, 'null'], description: 'ADMIN or VIEWER (case-insensitive); anything else = VIEWER' }
+        role: { type: [string, 'null'], description: 'ADMIN or VIEWER (case-insensitive); anything else is 400' }
         enabled: { type: [boolean, 'null'], description: 'false also revokes the account''s refresh tokens' }
-        password: { type: [string, 'null'], description: '8+ characters when given (blank = unchanged); revokes the account''s refresh tokens' }
+        password: { type: [string, 'null'], description: '8 characters to 72 bytes when given (blank = unchanged); revokes the account''s refresh tokens' }
 
     AiModel:
       type: object
@@ -4175,7 +4220,8 @@ components:
             type: object
             required: [ts, subject, model, inputTokens, outputTokens, cachedTokens, costUsd]
             properties:
-              ts: { type: string }
+              ts: { type: string, description: '"HH:mm" in UTC (QA-20: it was the server''s own zone)' }
+              at: { type: [string, 'null'], format: date-time, description: 'QA-20 · the exact instant (UTC) the console shows' }
               subject: { type: string, description: 'Pseudonymous subject' }
               model: { type: string }
               inputTokens: { type: integer }
@@ -4239,9 +4285,11 @@ components:
         calls: { type: integer, format: int64 }
         tokens: { type: integer, format: int64 }
         costUsd: { type: number }
-        firstSeen: { type: string }
-        lastSeen: { type: string }
+        firstSeen: { type: string, description: '"d MMM HH:mm" in UTC (QA-20: it was the server''s own zone)' }
+        lastSeen: { type: string, description: '"d MMM HH:mm" in UTC' }
         models: { type: array, items: { type: string } }
+        firstSeenAt: { type: [string, 'null'], format: date-time, description: 'QA-20 · the exact first-seen instant (UTC)' }
+        lastSeenAt: { type: [string, 'null'], format: date-time, description: 'QA-20 · the exact last-seen instant (UTC)' }
 
     AdminDiagnostics:
       type: object
